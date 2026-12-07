@@ -83,3 +83,6 @@ alarms/
 !reports/detector-overhead.json
 !reports/test-results.txt
 !reports/crypto-benchmark.json
+
+# WegenerNet base-data downloads (~14 GB per year)
+/WN_L2_BD_v8_UTM_TF1_UTC_*/

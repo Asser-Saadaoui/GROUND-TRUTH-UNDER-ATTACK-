@@ -296,3 +296,211 @@ def test_audit_log_is_append_only_and_tamper_evident(tmp_path):
     db.close()
     with AuditLog(path) as log:
         assert log.verify() == (False, 1, 2)
+
+
+# ---------------------------------------------------------------------------------------------- restart safety
+
+from types import SimpleNamespace  # noqa: E402
+
+import numpy as np  # noqa: E402
+
+from core.response.auditlog import anchor_path, check_anchor, read_anchor, verify_rows  # noqa: E402
+from core.response.live import Layer4Runner  # noqa: E402
+from core.response.state import EngineStore  # noqa: E402
+from core.response.trust import neighbors_from_sites  # noqa: E402
+
+ALPHAS = {"temperature_c": 1e-3, "relative_humidity_pct": 1e-3, "precip_mm_30min": 1e-3}
+
+
+def _quarantine_by_provenance(engine):
+    for t, q in enumerate(["T_zAvgTerr_HHM", "RH_HHM", "Precip_HHS"]):
+        decide(engine, t, tick(t, status={q: "bad_signature"}), scores(t))
+    assert (engine.sensors[CELL].state, engine.sensors[CELL].cause) == ("quarantined", "provenance")
+
+
+def test_restart_keeps_a_provenance_quarantine_and_the_release_cursor(tmp_path):
+    with AuditLog(tmp_path / "a.sqlite3") as log, EngineStore(tmp_path / "s.sqlite3") as store:
+        engine = ResponseEngine(audit=log, alphas=ALPHAS, store=store)
+        _quarantine_by_provenance(engine)
+        log.append(at(3), "analyst_release", {"analyst": "a", "reason": "wrong sensor"}, sensor_id=PEERS[0])
+        decide(engine, 3, tick(3), scores(3))                       # request read once -> ignored once
+    with AuditLog(tmp_path / "a.sqlite3") as log, EngineStore(tmp_path / "s.sqlite3") as store:
+        engine = ResponseEngine.restore(store, log, alphas=ALPHAS)   # "restart"
+        assert engine.sensors[CELL].state == "quarantined" and engine.last_tick == at(3)
+        d = decide(engine, 4, tick(4), scores(4))[CELL]
+        assert (d.state, d.cause) == ("quarantined", "provenance")  # still needs an analyst
+        assert len(list(log.entries("analyst_release_ignored"))) == 1
+        (restored,) = log.entries("engine_restored")
+        assert restored["payload"]["quarantined"] == [CELL]
+        with pytest.raises(ValueError, match="increase"):
+            engine.step(at(4), None)
+        assert log.verify()[0]
+
+
+def test_buffered_verdicts_survive_a_crash_and_redeliveries_stay_deduplicated(tmp_path):
+    with AuditLog(tmp_path / "a.sqlite3") as log, EngineStore(tmp_path / "s.sqlite3") as store:
+        engine = ResponseEngine(audit=log, alphas=ALPHAS, store=store)
+        decide(engine, 0, tick(0), scores(0))
+        consumed = tick(1)
+        for event_id, v in consumed:
+            engine.on_verdict(event_id, v)
+        engine.step(at(1), scores(1))
+        late = tick(2)
+        for event_id, v in late:                                   # acknowledged by L1, then the process dies
+            engine.on_verdict(event_id, v)
+    with AuditLog(tmp_path / "a.sqlite3") as log, EngineStore(tmp_path / "s.sqlite3") as store:
+        engine = ResponseEngine.restore(store, log, alphas=ALPHAS)
+        assert len(engine.pending) == len(late)
+        for event_id, v in consumed + late:                        # L1 redelivers everything
+            engine.on_verdict(event_id, v)
+        assert len(engine.pending) == len(late)
+        d = {x.sensor_id: x for x in engine.step(at(2), scores(2))}[CELL]
+        assert [e.release for e in d.evidence] == ["raw"] * 3
+        assert store.pending() == []
+
+
+def test_restore_refuses_an_audit_log_that_lost_the_saved_head(tmp_path):
+    with AuditLog(tmp_path / "a.sqlite3") as log, EngineStore(tmp_path / "s.sqlite3") as store:
+        decide(ResponseEngine(audit=log, alphas=ALPHAS, store=store), 0, tick(0), scores(0))
+    with AuditLog(tmp_path / "other.sqlite3") as other, EngineStore(tmp_path / "s.sqlite3") as store:
+        with pytest.raises(RuntimeError, match="saved head"):
+            ResponseEngine.restore(store, other)
+
+
+def test_imputation_ignores_neighbours_in_another_unit(engine):
+    engine.sensors[CELL].units["T_zAvgTerr_HHM"] = "K"
+    verdicts = tick(0, status={"T_zAvgTerr_HHM": "replay"})
+    out = []
+    for event_id, v in verdicts:                                   # two peers report temperature in °C
+        r = v.reading
+        if r.sensor_id in PEERS[:2] and r.quantity == "T_zAvgTerr_HHM":
+            v = v.model_copy(update={"reading": r.model_copy(update={"unit": "C", "value": 7.85})})
+        out.append((event_id, v))
+    t = decide(engine, 0, out, scores(0))[CELL].evidence[0]
+    assert (t.release, t.released_value, t.unit, t.imputation_neighbors) == ("imputed", 281.0, "K", 2)
+
+
+def test_neighbours_from_site_coordinates():
+    sites = pd.DataFrame({"site_id": ["grid_y001_x001", "grid_y001_x002", "station_7", "grid_y009_x009"],
+                          "easting_m": [0.0, 1000.0, 0.0, 50_000.0], "northing_m": [0.0, 0.0, 800.0, 0.0]})
+    n = neighbors_from_sites(sites, k=2, max_m=5000)
+    assert n["wn_grid_y1_x1"] == ("station_7", "wn_grid_y1_x2")
+    assert n["wn_grid_y9_x9"] == ()
+
+
+# ---------------------------------------------------------------------------------------------- anchor
+
+
+def _log_with(path, n, key=None):
+    with AuditLog(path, anchor_key=key) as log:
+        for i in range(n):
+            log.append(T0, "trust_decision", {"i": i}, sensor_id=CELL)
+
+
+def _delete_newest(path, n):
+    db = sqlite3.connect(path)
+    db.execute("DROP TRIGGER audit_log_no_delete")
+    db.execute("DELETE FROM audit_log WHERE seq > (SELECT MAX(seq) FROM audit_log) - ?", (n,))
+    db.commit()
+    db.close()
+
+
+def test_deleting_the_newest_entries_is_detected_by_the_anchor(tmp_path):
+    path = tmp_path / "audit.sqlite3"
+    _log_with(path, 6)
+    assert read_anchor(anchor_path(path))["seq"] == 6
+    _delete_newest(path, 2)
+    with AuditLog(path) as log:
+        assert log.verify() == (True, 4, None)                     # the chain alone cannot tell
+        assert log.verify_anchor() == "truncated"
+        log.append(T0, "trust_decision", {"i": "new"})             # re-growing the log does not hide it
+        log.append(T0, "trust_decision", {"i": "new2"})
+        assert log.verify_anchor() == "anchor_mismatch"
+
+
+def test_anchor_mac_and_missing_anchor(tmp_path):
+    path = tmp_path / "audit.sqlite3"
+    _log_with(path, 3, key="k1")
+    with AuditLog(path, anchor_key="k1") as log:
+        assert log.verify_anchor() == "ok"
+    with AuditLog(path, anchor_key="other") as log:
+        assert log.verify_anchor() == "anchor_mismatch"
+    anchor_path(path).unlink()
+    with AuditLog(path, anchor_key="k1") as log:
+        assert log.verify_anchor() == "unanchored"
+    assert check_anchor({"seq": 0, "hash": "0" * 64}, lambda s: None, 0) == "ok"
+
+
+def test_incremental_verification_matches_a_full_pass(tmp_path):
+    path = tmp_path / "audit.sqlite3"
+    _log_with(path, 10)
+    db = sqlite3.connect(path)
+    rows = db.execute("SELECT seq, ts, kind, sensor_id, dedup_key, payload, prev_hash, hash FROM audit_log ORDER BY seq").fetchall()
+    db.close()
+    full = verify_rows(rows)
+    ok, count, bad, seq, head = verify_rows(rows[:4])
+    assert (ok, count, seq) == (True, 4, 4)
+    rest = verify_rows(rows[4:], head, seq + 1)
+    assert rest[0] and rest[3:] == full[3:] and count + rest[1] == full[1] == 10
+    assert verify_rows(rows[5:], head, seq + 1)[:3] == (False, 0, 6)   # skipping entries is caught
+
+
+# ---------------------------------------------------------------------------------------------- live runner
+
+
+class StubDetector:
+    """Scores every input (alert when temperature > 30 °C) on a 2-site grid."""
+
+    def __init__(self):
+        self.extractor = SimpleNamespace(sites=pd.DataFrame({"site_id": ["grid_y008_x008", "grid_y008_x009"],
+                                                              "easting_m": [0.0, 1000.0], "northing_m": [0.0, 0.0]}))
+        self.policy = [{"alpha": 1e-3}] * 3
+        self.calls = 0
+
+    def __call__(self, episode):
+        self.calls += 1
+        p = np.where(np.isfinite(episode.values), 0.5, np.nan)
+        p[:48] = np.nan                                            # detector warm-up is never scored
+        alert = np.zeros_like(p, dtype=bool)
+        alert[..., 0] = np.isfinite(p[..., 0]) & (episode.values[..., 0] > 30)
+        p[alert] = 1e-5
+        return p, alert
+
+
+def test_live_runner_scores_after_warm_up_and_marks_unscored_before(tmp_path):
+    detector = StubDetector()
+    with AuditLog(tmp_path / "a.sqlite3") as log:
+        runner = Layer4Runner(ResponseEngine(audit=log, alphas=ALPHAS), detector, from_verdicts=True)
+        categories = []
+        for t in range(52):
+            hot = t >= 50
+            for event_id, v in tick(t, temperature=320.0 if hot else None, sensors=[CELL]):
+                runner.on_verdict(event_id, v)
+            categories.append({d.sensor_id: d for d in runner.tick(at(t))}[CELL].category)
+        assert categories[:48] == ["unscored"] * 48
+        assert categories[48:50] == ["nominal"] * 2
+        assert categories[50:] == ["authentic_but_suspicious"] * 2
+        assert len(runner.assembly.ticks) == runner.history        # buffer pruned
+        assert log.verify()[0]
+
+
+def test_live_runner_gap_leaves_the_tick_unscored(tmp_path):
+    with AuditLog(tmp_path / "a.sqlite3") as log:
+        runner = Layer4Runner(ResponseEngine(audit=log, alphas=ALPHAS), StubDetector(), from_verdicts=True)
+        last = None
+        for t in [*range(30), *range(31, 60)]:                     # tick 30 missing
+            for event_id, v in tick(t, sensors=[CELL]):
+                runner.on_verdict(event_id, v)
+            last = {d.sensor_id: d for d in runner.tick(at(t))}[CELL]
+        assert last.category == "unscored"                         # only 29 contiguous ticks since the gap
+
+
+def test_site_neighbours_work_on_the_sparse_detector_grid():
+    """Detector sites are 15 grid indices apart: index +-1 finds nothing, coordinates find the direct neighbours."""
+    ys = xs = (8, 23, 38)
+    sites = pd.DataFrame([{"site_id": f"grid_y{y:03d}_x{x:03d}", "easting_m": x * 100.0, "northing_m": y * 100.0}
+                          for y in ys for x in xs])
+    n = neighbors_from_sites(sites)
+    assert set(n["wn_grid_y23_x23"]) == {"wn_grid_y8_x23", "wn_grid_y38_x23", "wn_grid_y23_x8", "wn_grid_y23_x38"}
+    assert set(n["wn_grid_y8_x8"]) == {"wn_grid_y8_x23", "wn_grid_y23_x8"}       # corner: no diagonal
+    assert all(peer not in n for peer in grid_neighbors("wn_grid_y23_x23"))

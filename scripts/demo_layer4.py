@@ -27,7 +27,7 @@ import pandas as pd
 from adapters.dataset import Measurement
 from attacks.scenario import DatasetExperiment
 from core.provenance.codec import decode_reading, encode_reading
-from core.response.auditlog import AuditLog
+from core.response.auditlog import AuditLog, anchor_path
 from core.response.trust import ResponseEngine
 
 T0 = datetime(2024, 1, 1, 0, 30, tzinfo=timezone.utc)
@@ -54,8 +54,8 @@ def build(out):
     rng = np.random.default_rng(7)
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    if out.exists():
-        out.unlink()
+    for stale in (out, anchor_path(out)):
+        stale.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory() as td, AuditLog(out) as log:
         session = DatasetExperiment(Path(td), SENSORS, "layer4-dashboard-demo", offline_memory=True)
         engine = ResponseEngine(audit=log, alphas={v: 1e-3 for v in VARIABLES.values()})

@@ -32,7 +32,8 @@ def test_pages_render_states_chain_and_scenarios(demo_db):
     assert "Demo data" in home.text and "verified" in home.text
     assert 'class="badge quarantined">quarantined' in home.text and "wn_grid_y1_x3" in home.text
     detail = client.get("/sensors/wn_grid_y2_x2?quantity=T_zAvgTerr_HHM")
-    assert detail.status_code == 200 and detail.text.count("<svg") == 2 and "Layer 3 alert" in detail.text
+    assert detail.status_code == 200 and "Layer 3 alert" in detail.text
+    assert detail.text.count("<svg") - detail.text.count('class="ico"') == 4                    # one chart per quantity + the trust-state chart
     assert "bad_signature" in client.get("/provenance").text and "replay" in client.get("/provenance").text
     assert "temperature_c" in client.get("/suspicious").text
     assert "Request release" in client.get("/release").text
@@ -108,3 +109,192 @@ def test_missing_database(tmp_path):
     client = TestClient(create_app(tmp_path / "none.sqlite3"))
     assert "Audit log not found" in client.get("/").text
     assert not (tmp_path / "none.sqlite3").exists()
+
+
+# ---------------------------------------------------------------------------------------------- UX upgrade
+
+def test_console_overview_trend_gauge_kpis_and_sidebar(demo_db):
+    from dashboard.app import AuditReader
+    client = TestClient(create_app(demo_db))
+    home = client.get("/").text
+    for part in ('class="side"', 'class="topbar"', 'class="trend-chart"', 'class="gauge"', 'class="funnel"',
+                 'class="rings"', "Network integrity", "Last 7 days", "Watchlist", "Audit trail", 'class="count"'):
+        assert part in home, part
+    assert home.count('class="kpi ') == 4 and home.count('class="action ') == 6
+    funnel = AuditReader(demo_db).funnel()
+    assert funnel["readings"] >= funnel["valid"] >= funnel["scored"] >= funnel["alerted"] > 0
+    assert set(AuditReader(demo_db).alerts_by_variable()) <= {"temperature_c", "relative_humidity_pct", "precip_mm_30min"}
+    for metric in ("held", "alerts", "trust"):
+        for span in ("24h", "48h", "7d", "all"):
+            page = client.get("/", params={"metric": metric, "range": span})
+            assert page.status_code == 200 and 'class="seg on"' in page.text
+    assert client.get("/", params={"metric": "<x>", "range": "<y>", "day": "<z>"}).status_code == 200
+    series = AuditReader(demo_db).network_series()
+    assert series and all(r["sensors"] == r["trusted"] + r["suspicious"] + r["quarantined"] for r in series)
+    assert any(r["l1_failures"] for r in series) and any(r["changes"] for r in series)
+    assert AuditReader(demo_db).watchlist()[0]["held"] > 0
+
+
+def test_overview_feed_and_sensors_page_grid_filters(demo_db):
+    client = TestClient(create_app(demo_db))
+    home = client.get("/").text
+    assert "Live activity" in home and "Layer 1 rejected" in home
+    page = client.get("/sensors").text
+    assert 'class="gridmap"' in page and page.count('class="cell"') == 9
+    assert "suspicious at 3" in page and "quarantine at 6" in page          # thresholds from TrustPolicy
+    only = client.get("/sensors", params={"state": "quarantined"}).text
+    table = only.split('id="sensors"', 1)[1]
+    assert "wn_grid_y1_x3" in table and "wn_grid_y1_x1<" not in table
+    assert "wn_grid_y2_x2" in client.get("/sensors", params={"q": "y2_x2"}).text.split('id="sensors"', 1)[1]
+    assert client.get("/sensors", params={"sort": "trust"}).status_code == 200
+    old = client.get("/", params={"state": "quarantined"}, follow_redirects=False)   # old overview filter links
+    assert old.status_code == 303 and old.headers["location"].startswith("/sensors?state=quarantined")
+    assert 'action="/sensors"' in home                                         # top-bar search
+
+
+def test_pages_work_without_javascript_and_expose_a_change_token(demo_db):
+    client = TestClient(create_app(demo_db))
+    home = client.get("/").text
+    assert '<noscript><meta http-equiv="refresh"' in home and 'data-live' in home
+    assert "<script>" not in home                                            # only the external, optional file
+    assert client.get("/static/live.js").status_code == 200
+    version = client.get("/api/state-version").json()["version"]
+    assert version.endswith(":verified") and f'data-version="{version}"' in home
+
+
+def test_sensor_page_ranges_and_why_panel(demo_db):
+    client = TestClient(create_app(demo_db))
+    page = client.get("/sensors/wn_grid_y1_x3").text
+    assert "Review release" in page and "Layer 1 failures" in page and "withheld" in page
+    short = client.get("/sensors/wn_grid_y2_x2", params={"range": "12h"})
+    assert short.status_code == 200 and 'class="chip active"' in short.text
+
+
+def test_grid_map_escapes_ids(copy):
+    with AuditLog(copy) as log:
+        log.append("2024-01-03T00:00:00+00:00", "trust_decision",
+                   {"sensor_id": 'wn_grid_y9_x9"><script>', "ts": "2024-01-03T00:00:00Z", "state": "odd",
+                    "trust_score": 0.5, "evidence": [], "actions": [], "category": "nominal", "explanation": "x"},
+                   sensor_id='wn_grid_y9_x9"><script>')
+    text = TestClient(create_app(copy)).get("/").text
+    assert '"><script>' not in text
+
+
+def test_sensor_page_tolerates_missing_quantities_and_p_values(copy):
+    with AuditLog(copy) as log:
+        log.append("2024-01-03T00:00:00+00:00", "trust_decision",
+                   {"sensor_id": "wn_grid_y2_x2", "ts": "2024-01-03T00:00:00Z", "state": "suspicious",
+                    "previous_state": "suspicious", "trust_score": 0.4, "category": "authentic_but_suspicious",
+                    "actions": [], "explanation": "x",
+                    "evidence": [{"variable": "temperature_c", "quantity": "T_zAvgTerr_HHM", "raw_value": 280.0,
+                                  "unit": "K", "p_value": None, "alert": True, "provenance_status": "valid",
+                                  "released_value": None, "release": "withheld"}]},
+                   sensor_id="wn_grid_y2_x2")
+    page = TestClient(create_app(copy)).get("/sensors/wn_grid_y2_x2")
+    assert page.status_code == 200 and "p=–" in page.text
+
+
+def test_release_form_is_disabled_while_a_request_is_pending(copy):
+    client = TestClient(create_app(copy))
+    form = {"sensor_id": "wn_grid_y1_x3", "analyst": "analyst-1", "reason": "checked"}
+    assert client.post("/release", data=form, follow_redirects=False).status_code == 303
+    page = client.get("/release").text
+    assert "waiting for Layer 4" in page and "Request release" not in page
+    assert "already pending" in client.post("/release", data=form).text
+    with AuditLog(copy) as log:
+        (request,) = log.entries("analyst_release")
+        assert request["ts"].endswith("+00:00")                              # UTC wall clock
+
+
+def test_truncation_is_reported_through_the_anchor(demo_db, tmp_path):
+    from core.response.auditlog import anchor_path
+    db = tmp_path / "audit.sqlite3"
+    db.write_bytes(Path(demo_db).read_bytes())
+    anchor_path(db).write_bytes(anchor_path(demo_db).read_bytes())
+    assert TestClient(create_app(db)).get("/api/chain").json() == {
+        "ok": True, "chain_ok": True, "entries": 869, "first_bad_seq": None, "anchor": "ok"}
+    con = sqlite3.connect(db)
+    con.execute("DROP TRIGGER audit_log_no_delete")
+    con.execute("DELETE FROM audit_log WHERE seq > 864")
+    con.commit()
+    con.close()
+    client = TestClient(create_app(db))
+    assert "Audit log truncated" in client.get("/").text
+    chain = client.get("/api/chain").json()
+    assert (chain["ok"], chain["chain_ok"], chain["anchor"]) == (False, True, "truncated")
+
+
+def test_incremental_chain_check_sees_new_entries_and_rewrites(copy):
+    from dashboard.app import AuditReader
+    reader = AuditReader(copy)
+    first = reader.chain()
+    with AuditLog(copy) as log:
+        log.append("2024-01-03T00:00:00+00:00", "note", {"x": 1})
+    assert reader.chain().count == first.count + 1
+    con = sqlite3.connect(copy)
+    con.execute("DROP TRIGGER audit_log_no_update")
+    con.execute("UPDATE audit_log SET payload = '{}' WHERE seq = (SELECT MAX(seq) FROM audit_log)")
+    con.commit()
+    con.close()
+    assert reader.chain().ok is False                                        # cached head re-checked
+
+
+def test_grid_map_is_compact_for_sparse_indices():
+    from dashboard.app import grid_map
+    latest = [{"sensor_id": f"wn_grid_y{y}_x{x}", "state": "trusted", "trust_score": 1.0} for y in (8, 23) for x in (8, 23, 38)]
+    svg = grid_map(latest)
+    assert svg.count('class="cell"') == 6 and 'viewBox="0 0 194 138"' in svg     # 3 x 2 cells of 56 px
+
+
+def test_map_page_and_geojson(demo_db):
+    client = TestClient(create_app(demo_db))
+    page = client.get("/map").text
+    assert 'href="/map" class="active"' in page
+    assert "/static/vendor/leaflet/leaflet.js" in page and "/static/map.js" in page
+    assert 'data-tiles="https://tile.openstreetmap.org/{z}/{x}/{y}.png"' in page and "OpenStreetMap" in page
+    assert "<noscript>" in page and 'class="gridmap"' in page                 # works without JavaScript
+    for asset in ("/static/map.js", "/static/vendor/leaflet/leaflet.js", "/static/vendor/leaflet/leaflet.css"):
+        assert client.get(asset).status_code == 200
+    geo = client.get("/api/map").json()
+    meta = geo["properties"]
+    assert (meta["network"], meta["decided"], meta["outside_network"], meta["block_m"]) == (162, 9, 9, 1500)
+    assert len(geo["features"]) == 171                                       # whole monitored grid + the demo grid
+    props = {f["properties"]["sensor_id"]: f["properties"] for f in geo["features"]}
+    assert props["wn_grid_y1_x3"]["state"] == "quarantined" and props["wn_grid_y1_x3"]["block_cells"] == 1
+    assert props["wn_grid_y8_x8"]["state"] == "nodata" and props["wn_grid_y8_x8"]["block_cells"] == 15
+    assert 'data-filter="nodata"' in page and "162 in the monitored grid" in page
+    assert "show on map" in client.get("/sensors/wn_grid_y1_x3").text
+    assert 'aria-label="open the interactive map"' in client.get("/sensors").text
+
+
+def test_map_without_basemap_makes_no_outside_request(demo_db):
+    page = TestClient(create_app(demo_db, tiles="off")).get("/map").text
+    assert 'data-tiles=""' in page and "openstreetmap.org" not in page.replace("leaflet", "")
+
+
+def test_weather_stations_layer(demo_db, tmp_path):
+    import json
+    stations = tmp_path / "stations.geojson"
+    stations.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "id": 42, "geometry": {"type": "Point", "coordinates": [15.9, 46.95, 312.0]},
+         "properties": {"datetime": "2007-01-01T00:00:00Z/2100-01-01T00:00:00Z"}},
+        {"type": "Feature", "id": 18, "geometry": {"type": "Point", "coordinates": [15.8, 46.9, 290.0]},
+         "properties": {"datetime": "2007-01-01T00:00:00Z/2012-01-01T00:00:00Z"}},
+        {"type": "Feature", "id": "bad", "geometry": None, "properties": {}}]}))
+    geo = TestClient(create_app(demo_db, stations=stations)).get("/api/stations").json()
+    assert geo["properties"]["available"] is True and len(geo["features"]) == 2
+    active = {f["properties"]["station"]: f["properties"]["active"] for f in geo["features"]}
+    assert active == {"42": True, "18": False}
+    missing = TestClient(create_app(demo_db, stations=tmp_path / "none.geojson")).get("/api/stations").json()
+    assert missing["properties"] == {"available": False, "path": "none.geojson"}   # no absolute path leaked
+
+
+def test_static_assets_are_versioned_so_browsers_refetch_them(demo_db):
+    import re
+    client = TestClient(create_app(demo_db))
+    home = client.get("/")
+    assert home.headers["cache-control"] == "no-cache"
+    urls = re.findall(r'(?:href|src)="(/static/[^"]+)"', home.text)
+    assert any(u.startswith("/static/style.css?v=") for u in urls) and any(u.startswith("/static/live.js?v=") for u in urls)
+    assert all("?v=" in u for u in urls) and all(client.get(u).status_code == 200 for u in urls)
+    assert all("?v=" in u for u in re.findall(r'(?:href|src)="(/static/[^"]+)"', client.get("/map").text))
