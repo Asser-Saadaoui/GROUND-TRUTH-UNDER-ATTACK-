@@ -1,6 +1,6 @@
 # Layer 4: trust and response
 
-Layer 4 decides, for every sensor at every 30-minute tick, whether the sensor is **trusted**,
+Layer 4 decides, for every station at every 5-minute tick, whether the sensor is **trusted**,
 **suspicious** or **quarantined**, which actions to take (flag, quarantine, impute, notify) and which
 value downstream consumers may receive. Every decision is written to a hash-chained audit log, and an
 analyst dashboard (FastAPI, plain HTML/CSS) reads that log.
@@ -11,9 +11,9 @@ analyst dashboard (FastAPI, plain HTML/CSS) reads that log.
 | `core/response/auditlog.py` | `AuditLog`: append-only SQLite table with its own SHA-256 chain |
 | `core/contracts.py` | `TrustDecision`, `VariableEvidence` |
 | `dashboard/app.py`, `dashboard/static/style.css` | FastAPI analyst dashboard (HTML/CSS) |
-| `scripts/demo_layer4.py` | Builds a demo audit log for the dashboard |
-| `docs/layer4-thresholds.md` | Every threshold, its value and how it was chosen |
-| `eval/layer4_threshold_sim.py` | Simulation behind the threshold values |
+| `scripts/demo_layer4.py` | The four layers over 12 h of real data with three attacks: a demo audit log for the dashboard |
+| `docs/layer4-thresholds.md` | Every threshold, its value and how it was measured |
+| `eval/layer4_thresholds.py` | Measures the thresholds on pipeline5's validation replays |
 
 ## Inputs
 
@@ -22,23 +22,28 @@ Layer 4 uses only two inputs:
 1. **Layer 1 verdicts.** Every `VerifiedReading`, through `ResponseEngine.on_verdict(event_id, verdict)`,
    which is the existing L4 sink of `ProvenancePipeline`. These verdicts supply the provenance status,
    the raw signed value and, for imputation, the neighbours' values.
-2. **Layer 3 output.** The detector rows exactly as `core.detection.adapter.score_stream` returns them:
-   `time, site_id, variable, p_value, alert`.
+2. **Layer 3 output.** The rows `core.layer3.Detector.push` returns for each interval:
+   `time, site_id, variable, p_value, alert`. The station id is the Layer 1 `sensor_id`.
 
 Layer 2 output is not an input. Layer 3 already consumes it.
 
 ## Wiring
 
 ```python
+import json
+
 from core.pipeline import ProvenancePipeline
 from core.response.auditlog import AuditLog
-from core.response.trust import ResponseEngine, alphas_from_policy
+from adapters.wegenernet_stations import nearest, stations
+from core.response.trust import ResponseEngine, alphas_from_selection
 
+selected = json.load(open("reports/pipeline5/selection.json"))["selected"]
 audit = AuditLog("local/layer4-audit.sqlite3")
-engine = ResponseEngine(audit=audit, alphas=alphas_from_policy(detector.policy))
+engine = ResponseEngine(audit=audit, alphas=alphas_from_selection(selected),
+                        neighbors=nearest(stations()))         # 6 nearest stations, for imputation
 pipeline = ProvenancePipeline(verifier, layer4=engine.on_verdict, layer2=layer2_callback)
 
-# once per tick, after Layer 3 has scored it:
+# once per tick, after Layer 3 has scored it (core.layer3.Detector.push):
 decisions = engine.step(tick_time, layer3_rows)        # list[TrustDecision]
 released = ResponseEngine.released(decisions)          # only trusted or imputed values
 ```
@@ -88,7 +93,7 @@ python -m dashboard.app --db local/layer4-demo.sqlite3         # http://127.0.0.
 | Page | Shows |
 |---|---|
 | `/` Sensors | Sensors per state, audit chain status, every sensor's state, trust, alert counts and actions, and all state changes |
-| `/sensors/{id}` | Raw signed values vs released values with Layer 3 alerts and Layer 1 failures marked; the trust score over the state history; decisions with explanations |
+| `/sensors/{id}` | Raw signed values vs released values with Layer 3 alerts and Layer 1 failures marked; the trust score over the state history; Layer 3 evidence for each alert (p-value, closest attack family, strongest features); decisions with explanations |
 | `/provenance` | Layer 1 rejections (bad signature, replay, malformed, ...) |
 | `/suspicious` | Layer 3 alerts on validly signed readings |
 | `/release` | Release form for sensors in provenance quarantine, and the release history |
@@ -118,16 +123,25 @@ authenticating proxy (with HTTPS) before exposing it on a network.
 
 ## Demo data
 
-`scripts/demo_layer4.py` signs and verifies two days of synthetic readings for a 3×3 grid with the
-**real** Layer 1 code (public offline test keys). It contains a +3 K bias on one sensor (valid
-signatures), three forged messages on another, and one replay on a third. **Its Layer 3 rows are a
-synthetic stand-in**, because the trained detector expects the 162-site grid rather than a 3×3 demo grid; the
-dashboard shows a banner saying so. On real data, feed `score_stream` output from the trained detector instead.
+`scripts/demo_layer4.py` runs the four layers over 12 hours of real 2024 data (5 March by default,
+inside the test year) for all 155 stations, about 4 minutes:
+
+- every reading is signed at its station (public offline test keys) and checked by the production verifier;
+- Layer 2 (`StationEngine`) builds the 5-minute windows;
+- the frozen pipeline5 selection scores each interval (`core.layer3.Detector`); its 25-hour buffer is
+  filled from the archive first; each alert is logged with its explanation (closest attack family,
+  strongest evidence);
+- Layer 4 decides for every station and writes the audit log.
+
+Three attacks are planted: +2 K on one station's temperature for 6 hours, added before signing (valid
+signatures, so only Layer 3 can see it); three readings of another station altered in transit
+(signature broken); and one authentic old record of a third station sent again (replay). The banner
+on the dashboard lists them.
 
 ## Limitations
 
 - Trust state is held in memory; a restart resets every sensor to trusted. The audit log persists.
-- The threshold values come from a simulation based on the reference detector's 2024 results; re-derive
-  them on deployment data (see the threshold document).
+- The thresholds were measured on synthetic attacks in 2023 validation data; re-measure them on
+  deployment data (see the threshold document).
 - Released raw values are the signed values as Layer 1 received them, in source units. Layer 2's unit
   and plausibility checks are not part of Layer 4's input (a deliberate choice).

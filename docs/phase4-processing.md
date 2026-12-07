@@ -8,8 +8,8 @@ contents or detector performance is assumed.
 
 Step 22's generic interface is implemented and tested. A concrete meteorological,
 satellite or reanalysis source plugs in through an adapter that declares its URL, license,
-columns, units, coordinate system, temporal resolution and publication time
-(ERA5-Land: `data_prep/reference.py`).
+columns, units, coordinate system, temporal resolution and publication time. The independent
+GeoSphere stations are used by Layer 3's network check (`pipeline5/network.py`), not here.
 The reference model currently represents point observations. Do not disguise
 interval averages, grids or forecasts as point measurements: their real metadata
 must guide the later adapter and any agreed contract extension.

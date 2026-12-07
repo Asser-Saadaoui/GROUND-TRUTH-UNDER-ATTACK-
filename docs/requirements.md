@@ -1,46 +1,52 @@
 # Requirement status against the challenge
 
-Status of every requirement of the official challenge brief (Track 2: False-Data Injection) at the Phase 1
-submission. "Evidence" points to the code, test or result that supports the claim.
+Every requirement of the challenge brief (Track 2: False-Data Injection), with the code, test or result
+that supports it.
 
 ## Six mandatory deliverables
 
 | Deliverable | Status | Evidence |
 | --- | --- | --- |
-| 1. Threat model & segment analysis | Done | [threat-model.md](threat-model.md), [core/docs/data_and_threat_model.md](../core/docs/data_and_threat_model.md), [attack_catalogue.md](attack_catalogue.md) |
-| 2. Platform / architecture / trust anchor | Done (software trust anchor) | Ed25519 + hash chain + key registry in `core/provenance/`; [layer1-2.md](layer1-2.md), [phase2-security.md](phase2-security.md), [phase3-security.md](phase3-security.md) |
-| 3. Signal processing | Done | `core/processing/` (validation, alignment, rolling/spectral/spatial features); 37 causal detector features in `core/detection/features.py` |
-| 4. AI or statistical detection | Done | Extra Trees per variable, calibrated p-values, frozen alert rule: [core/docs/README.md](../core/docs/README.md) |
-| 5. Adversarial validation & response | Done | 12 attack families incl. 3 unseen; station suite with held-out stations and an evasion sweep; Layer 4 trust/quarantine/imputation: [layer4.md](layer4.md) |
-| 6. Documentation with reference datasets | Done | [report.pdf](report.pdf), [jury-guide.md](jury-guide.md); WegenerNet L2 v8.0, CC BY 4.0 |
+| 1. Threat model & segment analysis | Done | [threat-model.md](threat-model.md), [attack_catalogue.md](attack_catalogue.md) |
+| 2. Platform / architecture / trust anchor | Done (software trust anchor) | Ed25519 signatures, sequence numbers, hash chain and key registry in `core/provenance/`; mutual-TLS MQTT; hash-chained audit log: [layer1-2.md](layer1-2.md), [architecture-decisions.md](architecture-decisions.md), [project-structure.md](project-structure.md) |
+| 3. Signal processing | Done | `core/processing/stations.py`: unit and physical validation, 5-minute alignment, temporal and spatial features per station; pipeline5's 47 causal features (kriging residuals, disc scan, climatology, T–RH coupling): [PIPELINE5.md § 4–5](PIPELINE5.md) |
+| 4. AI or statistical detection | Done | Extra Trees or HistGradientBoosting per variable on top of unsupervised scores, empirical p-values, network check against independent stations, rule frozen before the test: [PIPELINE5.md](PIPELINE5.md) |
+| 5. Adversarial validation & response | Done | 17 attack families; leave-one-family-out; evasion attacks sized to each station's threshold; a single run on 2024; Layer 4 trust states, quarantine and imputation: [PIPELINE5.md § 10](PIPELINE5.md#10-results), [layer4.md](layer4.md) |
+| 6. Documentation with the reference datasets | Done | WegenerNet L2 v8.0 (5-minute grids, 2022–2024) and GeoSphere Austria TAWES; [jury-guide.md](jury-guide.md), executed notebooks in `notebooks/` |
 
 ## Challenge goals
 
 | Goal | Status | Evidence |
 | --- | --- | --- |
-| Use authentic public data | Done | WegenerNet Level 2 v8.0 (DOI 10.25364/WEGC/WPS8.0-2025.1), gridded half-hourly and 5-minute stations |
-| Apply the common standard scenario | Partly | Versioned, seeded standard scenario on real WegenerNet data (`attacks/`, [evaluation_protocol.md](evaluation_protocol.md)). The trained detector is evaluated on its own chronological held-out protocol; grading it on the station suite needs a station-data retrain (Phase 2) |
-| Detect or prevent the attack | Done | Layer 1 prevents in-transit/stored tampering; Layer 3 detects valid-signature false data; Layer 4 withholds or imputes |
-| Report detection quality | Done | Precision, recall, F1, event detection, delay: [core/docs/README.md § 5](../core/docs/README.md#5-results) |
-| Report false alarms | Done | 0.013 false-alert episodes per stream-day on clean 2024 |
-| Report latency | Done | Detector live tick median 202 ms for 486 streams: [results.md](results.md#detector-latency-and-memory) |
-| Report memory | Done | Detector peak RSS 852 MB; Layer 1–2 in `reports/phase6-benchmark-linux.json` |
-| Report security overhead | Done | 104 B/record, ~8,050 verifications/s ([crypto-benchmark.json](../reports/crypto-benchmark.json)): [results.md](results.md#efficiency--security-overhead) |
-| No purchase; local laptop execution | Done | CPU only, no GPU, cloud service or paid API |
+| Use authentic public data | Done | WegenerNet Level 2 v8.0 (doi:10.25364/WEGC/WPS8.0-2025.1), 155 stations sampled from the 5-minute grids; GeoSphere Austria Data Hub `klima-v2-10min`; both CC BY 4.0 |
+| Apply the common standard scenario | Done | One chronological protocol: train 2022, calibrate and select on 2023, test 2024 once with the frozen rule. Any further attack can be scored with the same frozen detector: `scripts/try_detector.py --replace-csv` and, through all four layers, `scripts/demo_layer4.py --replace-csv` ([jury-guide.md § 6–7](jury-guide.md)) |
+| Detect or prevent the attack | Done | Layer 1 prevents tampering in transit and in storage; Layer 3 detects correctly signed false data; Layer 4 withholds or imputes the values of suspicious stations |
+| Report detection quality | Done | ⟨TBD⟩ |
+| Report false alarms | Done | ⟨TBD⟩ |
+| Report latency | Done | ⟨TBD⟩ |
+| Report memory | Done | ⟨TBD⟩ |
+| Report security overhead | Done | 104 bytes per signed record, about 8,000 verifications/s and 17,700 signatures/s on one core ([crypto-benchmark.json](../reports/crypto-benchmark.json)); Layer 1–2 cost in [phase6-benchmark-linux.json](../reports/phase6-benchmark-linux.json) |
+| No purchase; local laptop execution | Done | CPU only, no GPU, cloud service or paid API; software trust anchor |
 
-## Phase 1 rules
+## Phase 2 criteria
+
+| Criterion | Where to look |
+| --- | --- |
+| End-to-end functional prototype | `python -m scripts.demo_layer4` then the dashboard: real 2024 data of 155 stations through the four layers, with three attacks or your own ([jury-guide.md § 7](jury-guide.md)) |
+| Provenance / security control | Layer 1 record attacks (`python -m scripts.demo_attacks`), key registry with rotation and revocation, mutual TLS, hash-chained audit log ([layer1-2.md](layer1-2.md), [threat-model.md](threat-model.md)) |
+| Processing & local detection | Layer 2 `StationEngine`, Layer 3 live scorer: ⟨TBD⟩ per 5-minute tick for 465 streams on a laptop CPU |
+| Held-out standard attack & evasion | Your attack as a CSV of values (`--replace-csv`); 17 families in the generator; leave-one-family-out and evasion results in [PIPELINE5.md § 10](PIPELINE5.md#10-results) |
+| Metrics, efficiency & accessibility | Precision, recall, F1, false episodes per stream-day, detection delay, latency, memory ([jury-guide.md, metrics](jury-guide.md#metrics)); dashboard in a browser |
+| Documentation & reproducibility | One command per step; cached stages; frozen manifest checked before the test; ⟨TBD⟩ tests; executed notebooks |
+
+## Rules
 
 | Rule | Status |
 | --- | --- |
 | Exactly one track | Track 2 |
 | Team of at most 5 | Team matter |
-| Anonymous submission (no names, unit names, logos, identifying metadata) | Authored files checked; submit without the development Git history ([anonymity.md](anonymity.md)) |
+| Anonymous Phase 1 submission (no names, unit names, logos, identifying metadata) | Authored files checked; submit without the development Git history ([anonymity.md](anonymity.md)) |
 
-## Known limitations carried into Phase 2
+## Known limitations
 
-1. Detector trained on the half-hourly grid; retrain and grade it on the station suite (`dev`, `heldout`, `crosssource`).
-2. Coordinated whole-network bias needs an independent reference (ERA5-Land or satellite); the adapter exists
-   (`data_prep/reference.py`) and requires a Copernicus key.
-3. Weak families: single-step spikes, rain scaling, wide patches ([core/docs/README.md § 9](../core/docs/README.md#9-scope-and-limitations)).
-4. Software trust anchor only: a compromised verifier host or stolen keys are out of scope.
-5. Layer 4 trust state is in memory; the audit log persists.
+⟨TBD⟩

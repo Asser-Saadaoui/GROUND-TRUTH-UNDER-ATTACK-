@@ -2,20 +2,21 @@
 
 Two inputs, nothing else:
 
-* **Layer 1** — every ``VerifiedReading`` through :meth:`ResponseEngine.on_verdict`, the L4 sink of
-  ``core.pipeline.ProvenancePipeline``. It supplies the provenance status, the raw signed value and,
-  for imputation, the values of neighbouring sensors.
-* **Layer 3** — the detector output exactly as ``core.detection.adapter.score_stream`` returns it:
-  rows ``time, site_id, variable, p_value, alert``.
+* **Layer 1**: every ``VerifiedReading``, through :meth:`ResponseEngine.on_verdict` (the L4 sink of
+  ``core.pipeline.ProvenancePipeline``). It gives the provenance status, the raw signed value and,
+  for imputation, the values of neighbouring stations.
+* **Layer 3**: pipeline5's output as ``core.layer3.Detector`` returns it: rows
+  ``time, site_id, variable, p_value, alert``.
 
-A sensor is a Layer 1 ``sensor_id`` (``wn_grid_y8_x23``); Layer 3 site ``grid_y008_x023`` maps to it by
-grid index. Verdicts are buffered as they arrive; :meth:`ResponseEngine.step` closes one tick and
-decides. Verdicts *arriving* by the tick count against the sensor (a replayed old record counts when it
+A sensor is a station; Layer 1 ``sensor_id`` and Layer 3 ``site_id`` are the same id
+(``grid_y008_x023``). One tick is one 5-minute interval, named by its end (the readings' timestamp).
+Verdicts are buffered as they arrive; :meth:`ResponseEngine.step` closes one tick and decides.
+Verdicts *arriving* by the tick count against the sensor (a replayed old record counts when it
 arrives, not at its forged timestamp); only valid readings timestamped at the tick supply its value.
 
-The rule (thresholds and their justification: ``docs/layer4-thresholds.md``):
+The rule (thresholds and how they were measured: ``docs/layer4-thresholds.md``):
 
-* **Anomaly — alert counts.** A tick is *alerted* when Layer 3 alerted on any variable of the sensor.
+* **Anomaly: alert counts.** A tick is *alerted* when Layer 3 alerted on any variable of the sensor.
   Over the sensor's last scored ticks: >= ``suspicious_alerts`` in ``short_window`` -> suspicious;
   >= ``quarantine_alerts`` in ``long_window`` -> quarantined. Exit: quarantined -> suspicious when the
   long count falls to ``quarantine_exit_alerts``; suspicious -> trusted when the short count reaches
@@ -29,7 +30,8 @@ The rule (thresholds and their justification: ``docs/layer4-thresholds.md``):
   name no enrolled sensor: audited only.
 * **Release.** A valid, non-alerted reading of a *trusted* sensor is released raw; otherwise the median of
   the same quantity at trusted neighbours with valid readings this tick (``impute``), if at least
-  ``min_neighbors``; else withheld. Raw values are always kept in the decision and the audit log.
+  ``min_neighbors``; else withheld. Neighbours: ``neighbors`` (pipeline5's 6 nearest stations,
+  ``adapters.wegenernet_stations.nearest``). Raw values are always kept in the decision and the audit log.
 * ``trust_score`` is a [0, 1] summary of the same counts for display and ranking; the *state* is decided
   by the count thresholds above.
 """
@@ -43,24 +45,30 @@ import numpy as np
 import pandas as pd
 
 from core.contracts import TrustDecision, VariableEvidence
-from core.detection.adapter import DEFAULT_QUANTITIES, _key, grid_index
-from core.detection.utils import VARIABLES
 
+# pipeline5's variables and the Layer 1 quantity of each (config/data.yaml)
+QUANTITIES = {"temperature_c": "T_z300m", "relative_humidity_pct": "RH", "precip_mm_5min": "Precip"}
+VARIABLES = tuple(QUANTITIES)
+SHORT = ("T", "RH", "Precip")                      # pipeline5's names in reports/pipeline5/selection.json
 FAILURES = frozenset({"bad_signature", "revoked_key", "replay", "out_of_window", "chain_anomaly"})
 NO_SENSOR = frozenset({"unknown_sensor", "malformed"})   # audit only
-GRID_STEPS = ((-1, 0), (1, 0), (0, -1), (0, 1))
+
+
+def _key(ts):
+    """Aware timestamp -> UTC-naive ``datetime64[ns]``, the time convention of the Layer 3 rows."""
+    return np.datetime64(pd.Timestamp(ts).tz_convert("UTC").tz_localize(None), "ns")
 
 
 @dataclass(frozen=True)
 class TrustPolicy:
-    """Layer 4 thresholds. Values and their derivation: docs/layer4-thresholds.md."""
-    short_window: int = 12                 # scored ticks (6 h at 30 min)
+    """Layer 4 thresholds, in 5-minute ticks. Values and their derivation: docs/layer4-thresholds.md."""
+    short_window: int = 72                 # scored ticks (6 h)
     suspicious_alerts: int = 3             # alerted ticks in short_window -> suspicious
     trusted_exit_alerts: int = 0           # suspicious -> trusted when the short count is at most this
-    long_window: int = 24                  # scored ticks (12 h)
+    long_window: int = 144                 # scored ticks (12 h)
     quarantine_alerts: int = 6             # alerted ticks in long_window -> quarantined
     quarantine_exit_alerts: int = 2        # anomaly quarantine -> suspicious when the long count is at most this
-    provenance_window: int = 4             # ticks (2 h)
+    provenance_window: int = 24            # ticks (2 h)
     provenance_quarantine_failures: int = 3
     min_neighbors: int = 2
     audit_nominal: bool = True             # log every decision, not only non-nominal ones
@@ -77,18 +85,9 @@ class TrustPolicy:
             raise ValueError("provenance_window, provenance_quarantine_failures and min_neighbors must be >= 1")
 
 
-def alphas_from_policy(policy):
-    """``{variable: alpha}`` from a frozen L3 ``Detector.policy`` (list of rules in VARIABLES order)."""
-    return {v: float(rule["alpha"]) for v, rule in zip(VARIABLES, policy)}
-
-
-def grid_neighbors(sensor_id):
-    """Four cardinal grid neighbours of a ``wn_grid_y{Y}_x{X}`` sensor; none for other id schemes."""
-    try:
-        y, x = grid_index(sensor_id)
-    except ValueError:
-        return ()
-    return tuple(f"wn_grid_y{y+dy}_x{x+dx}" for dy, dx in GRID_STEPS if y + dy >= 0 and x + dx >= 0)
+def alphas_from_selection(selected):
+    """``{variable: alpha}`` from pipeline5's frozen selection (``selection.json`` -> ``selected``)."""
+    return {v: float(selected[s]["alpha"]) for v, s in zip(VARIABLES, SHORT)}
 
 
 def score_index(scores):
@@ -97,8 +96,7 @@ def score_index(scores):
     if scores is None or len(scores) == 0:
         return index
     for time, site, variable, p, alert in scores[["time", "site_id", "variable", "p_value", "alert"]].itertuples(index=False):
-        y, x = grid_index(site)
-        index[(np.datetime64(pd.Timestamp(time), "ns"), f"wn_grid_y{y}_x{x}")][variable] = (float(p), bool(alert))
+        index[(np.datetime64(pd.Timestamp(time), "ns"), site)][variable] = (float(p), bool(alert))
     return index
 
 
@@ -117,8 +115,8 @@ class ResponseEngine:
     policy: TrustPolicy = field(default_factory=TrustPolicy)
     audit: object | None = None                       # core.response.auditlog.AuditLog
     alphas: dict = field(default_factory=dict)
-    quantities: dict = field(default_factory=lambda: dict(DEFAULT_QUANTITIES))
-    neighbors: dict | None = None                     # {sensor_id: [sensor_id, ...]}; default: grid
+    quantities: dict = field(default_factory=lambda: dict(QUANTITIES))
+    neighbors: dict = field(default_factory=dict)     # {sensor_id: [sensor_id, ...]}; none: no imputation
     sensors: dict = field(default_factory=lambda: defaultdict(SensorTrust))
     pending: list = field(default_factory=list)
     seen: OrderedDict = field(default_factory=OrderedDict)
@@ -282,7 +280,7 @@ class ResponseEngine:
                     long=long, recent_failures=recent_failures, per_variable=per_variable)
 
     def _neighbors(self, sid):
-        return tuple(self.neighbors.get(sid, ())) if self.neighbors is not None else grid_neighbors(sid)
+        return tuple(self.neighbors.get(sid, ()))
 
     @staticmethod
     def _usable(entries):

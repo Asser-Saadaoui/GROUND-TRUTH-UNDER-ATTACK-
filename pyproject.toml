@@ -13,7 +13,7 @@ dynamic = ["dependencies"]
 dependencies = {file = ["requirements.in"]}
 
 [tool.setuptools.packages.find]
-include = ["core*", "adapters*", "attacks*", "eval*", "data_prep*"]
+include = ["core*", "adapters*", "attacks*", "eval*", "pipeline5*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

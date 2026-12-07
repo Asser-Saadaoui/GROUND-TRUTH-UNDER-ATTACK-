@@ -20,6 +20,35 @@ availability and API usage. To process your own trusted receiver journal, use
 `scripts.build_feature_window` with explicit start/end/as-of timestamps as shown
 in the Windows guide.
 
+## The 155 stations: Layers 1 and 2 on the real data
+
+The same code runs on the 5-minute WegenerNet data that Layer 3 uses (`data/raw/WN_L2_BD_*`,
+`config/data.yaml`). Each station is one sensor: its id (`grid_yYYY_xXXX`) is the Layer 1
+`sensor_id`, the Layer 2 `station_id` and the Layer 3 `site_id`.
+
+```text
+python -m scripts.export_stations --start 2024-03-04 --end 2024-03-06 --output local/stations-export
+python -m scripts.validate_station_export local/stations-export
+```
+
+- **Layer 1** (`adapters/wegenernet_stations.py`). Every reading (T in K, RH in %, rain in mm, with
+  its QGrid value) is signed per station with public OFFLINE TEST keys and checked by the production
+  verifier. Each record keeps its source evidence: file, file SHA-256, row, grid indices and raw value.
+  These keys show the data path; they do not authenticate the source.
+- **Layer 2** (`core/processing/stations.py`, `StationEngine`). Per 5-minute interval: unit and
+  physical checks, then one FeatureWindow per station with temporal features over the last 24 h
+  (latest value, 5-min and 1-h change, unchanged run, 1-h and 6-h spread, 24-h mean), spatial
+  features against the 6 nearest stations, and QGrid. Only readings Layer 1 verified as valid
+  enter the features; a gap in time clears the history.
+- **Hand-off to Layer 3** (`core/layer3.py`). The verified values and QGrid of every station are
+  passed to the frozen pipeline5 selection, which computes its own 47 features from them. A replay
+  through Layers 1 and 2 gives pipeline5 bit-identical arrays to its training cache
+  (`tests/test_station_layers.py`).
+
+The validator reads the source files again with an independent library (netCDF4), recomputes every
+feature with NumPy and checks every window, id and lineage reference. One day takes about 5 minutes
+to export and 5 minutes to validate.
+
 ## Fresh installation
 
 Target CPython 3.14 and Mosquitto 2.1.2. Docker is not required. Downloads:
@@ -174,7 +203,9 @@ provisioning is exercised when the remaining provisioning tests run there.
 | `core/processing/references.py`, `policy.py` | Causal reference matching and explicit processing policy |
 | `core/processing/journal.py` | Read complete trusted verifier evidence without changing it |
 | `scripts/demo_processing.py`, `scripts/build_feature_window.py` | Synthetic integrated demo and journal-to-window CLI |
-| `attacks/`, `eval/` | Attack scenarios and evaluation (see [project-structure.md](project-structure.md)) |
+| `adapters/wegenernet_stations.py`, `core/processing/stations.py` | The 155 stations as signed records and their 5-minute FeatureWindows |
+| `scripts/export_stations.py`, `scripts/validate_station_export.py` | Export a date range through Layers 1–2; independent check of the export |
+| `attacks/`, `eval/` | Layer 1 attacks and measurements (see [project-structure.md](project-structure.md)) |
 
 ## Reproducibility and integration
 

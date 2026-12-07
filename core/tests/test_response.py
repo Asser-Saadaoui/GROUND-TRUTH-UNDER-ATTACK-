@@ -9,20 +9,20 @@ import pytest
 
 from core.contracts import SignedReading, VerifiedReading
 from core.response.auditlog import AuditLog
-from core.response.trust import ResponseEngine, TrustPolicy, alphas_from_policy, grid_neighbors
+from core.response.trust import QUANTITIES, VARIABLES, ResponseEngine, TrustPolicy, alphas_from_selection
 
-T0 = datetime(2023, 11, 1, 0, 30, tzinfo=timezone.utc)
-CELL = "wn_grid_y8_x8"
-SITE = "grid_y008_x008"
-PEERS = list(grid_neighbors(CELL))
-Q = {"T_zAvgTerr_HHM": ("K", 280.0), "RH_HHM": ("%", 60.0), "Precip_HHS": ("mm", 0.0)}
+T0 = datetime(2024, 3, 1, 0, 5, tzinfo=timezone.utc)
+CELL = "grid_y083_x113"
+PEERS = ["grid_y068_x113", "grid_y083_x098", "grid_y083_x128", "grid_y098_x113"]
+NEIGHBORS = {CELL: PEERS, **{p: [CELL] for p in PEERS}}
+Q = {"T_z300m": ("K", 280.0), "RH": ("%", 60.0), "Precip": ("mm", 0.0)}
 SIGNATURE = {"valid": True, "bad_signature": False, "replay": True, "gap": True, "chain_anomaly": True,
              "out_of_window": True, "unknown_sensor": None, "revoked_key": None}
 _ids = itertools.count(1)
 
 
 def at(t):
-    return T0 + timedelta(minutes=30*t)
+    return T0 + timedelta(minutes=5*t)
 
 
 def verdict(sensor, quantity, value, t, status="valid", stamp=None):
@@ -35,22 +35,22 @@ def verdict(sensor, quantity, value, t, status="valid", stamp=None):
 
 
 def tick(t, status=None, temperature=None, peer_temperature=281.0, sensors=None):
-    """All L1 verdicts of one tick: the centre cell plus its four grid neighbours."""
+    """All L1 verdicts of one tick: the centre station plus its four neighbours."""
     status = status or {}
     out = []
     for sensor in sensors or [CELL, *PEERS]:
         for q, (_, v) in Q.items():
             value = v
-            if q == "T_zAvgTerr_HHM":
+            if q == "T_z300m":
                 value = temperature if sensor == CELL and temperature is not None else (peer_temperature if sensor != CELL else v)
             out.append(verdict(sensor, q, value, t, status.get(q, "valid") if sensor == CELL else "valid"))
     return out
 
 
-def scores(t, alert=False, p=1.0, variable="temperature_c", site=SITE):
+def scores(t, alert=False, p=1.0, variable="temperature_c", site=CELL):
     return pd.DataFrame([{"time": pd.Timestamp(at(t)).tz_localize(None), "site_id": site, "variable": v,
                           "p_value": (1e-6 if alert else p) if v == variable else 1.0, "alert": alert and v == variable}
-                         for v in ("temperature_c", "relative_humidity_pct", "precip_mm_30min")])
+                         for v in VARIABLES])
 
 
 def decide(engine, t, verdicts, rows):
@@ -62,7 +62,7 @@ def decide(engine, t, verdicts, rows):
 @pytest.fixture
 def engine(tmp_path):
     log = AuditLog(tmp_path / "audit.sqlite3")
-    yield ResponseEngine(audit=log, alphas={"temperature_c": 1e-3, "relative_humidity_pct": 1e-3, "precip_mm_30min": 1e-3})
+    yield ResponseEngine(audit=log, alphas={v: 1e-3 for v in VARIABLES}, neighbors=NEIGHBORS)
     log.close()
 
 
@@ -78,7 +78,7 @@ def test_nominal_tick_releases_raw_and_is_audited(engine):
 
 
 def test_single_bad_signature_flags_but_does_not_silence_the_sensor(engine):
-    d = decide(engine, 0, tick(0, status={"T_zAvgTerr_HHM": "bad_signature"}, temperature=350.0), scores(0))[CELL]
+    d = decide(engine, 0, tick(0, status={"T_z300m": "bad_signature"}, temperature=350.0), scores(0))[CELL]
     assert (d.state, d.category, d.cause) == ("trusted", "provenance_failure", None)
     assert set(d.actions) == {"flag", "notify", "impute"} and d.provenance_failures_recent == 1
     t = d.evidence[0]
@@ -90,29 +90,30 @@ def test_single_bad_signature_flags_but_does_not_silence_the_sensor(engine):
 
 
 def test_repeated_failures_quarantine_and_need_an_analyst(engine):
-    bad = {"T_zAvgTerr_HHM": "bad_signature", "RH_HHM": "bad_signature"}
+    bad = {"T_z300m": "bad_signature", "RH": "bad_signature"}
     decide(engine, 0, tick(0, status=bad), scores(0))                       # 2 failures
-    d = decide(engine, 1, tick(1, status={"Precip_HHS": "replay"}), scores(1))[CELL]   # 3rd within 2 ticks
+    d = decide(engine, 1, tick(1, status={"Precip": "replay"}), scores(1))[CELL]   # 3rd within 2 ticks
     assert (d.state, d.cause, d.trust_score) == ("quarantined", "provenance", 0.0)
     assert {"quarantine", "notify"} <= set(d.actions) and "analyst must release" in d.explanation
-    for t in range(2, 40):                                                   # long clean period: still quarantined
+    later = 2 + engine.policy.long_window + 10
+    for t in range(2, later):                                                # long clean period: still quarantined
         d = decide(engine, t, tick(t), scores(t))[CELL]
     assert d.state == "quarantined" and all(e.release == "imputed" for e in d.evidence)
     with pytest.raises(ValueError):
         engine.release(CELL, "", "checked")
     assert engine.release(CELL, "analyst-1", "keys rotated, sensor inspected")
-    d = decide(engine, 40, tick(40), scores(40))[CELL]
+    d = decide(engine, later, tick(later), scores(later))[CELL]
     assert d.state == "trusted" and d.evidence[0].release == "raw"
     assert [e["payload"]["analyst"] for e in engine.audit.entries("analyst_release_applied")] == ["analyst-1"]
 
 
 def test_failure_together_with_an_alert_quarantines_at_once(engine):
-    d = decide(engine, 0, tick(0, status={"RH_HHM": "bad_signature"}), scores(0, alert=True))[CELL]
+    d = decide(engine, 0, tick(0, status={"RH": "bad_signature"}), scores(0, alert=True))[CELL]
     assert (d.state, d.cause) == ("quarantined", "provenance")
 
 
 def test_dashboard_release_request_through_the_audit_log(engine):
-    for t, q in enumerate(["T_zAvgTerr_HHM", "RH_HHM", "Precip_HHS"]):
+    for t, q in enumerate(["T_z300m", "RH", "Precip"]):
         decide(engine, t, tick(t, status={q: "bad_signature"}), scores(t))
     assert engine.sensors[CELL].state == "quarantined"
     engine.audit.append(at(3), "analyst_release", {"analyst": "analyst-2", "reason": "verified on site"}, sensor_id=CELL)
@@ -128,46 +129,53 @@ def test_alert_count_hysteresis_and_automatic_recovery(engine):
     states = [decide(engine, t, tick(t), scores(t, alert=True))[CELL].state for t in range(p.quarantine_alerts)]
     assert states == ["trusted"] * (p.suspicious_alerts - 1) + ["suspicious"] * (p.quarantine_alerts - p.suspicious_alerts) + ["quarantined"]
     states, t = [], p.quarantine_alerts
-    while len(states) < 40:
+    while len(states) < p.long_window + p.short_window:
         d = decide(engine, t, tick(t), scores(t))[CELL]
         states.append(d.state)
         t += 1
     first_suspicious, first_trusted = states.index("suspicious"), states.index("trusted")
-    assert 0 < first_suspicious < first_trusted                              # quarantined -> suspicious -> trusted
-    # The 6 alerts leave the 24-tick window one per clean tick after tick 18; the long count reaches
-    # quarantine_exit_alerts (2) on the 22nd clean tick (index 21).
-    assert first_suspicious == 21 and first_trusted == 22         # short window already clean (doc: ~11.5 h)
+    # The alerts leave the long window one per clean tick; the long count reaches quarantine_exit_alerts
+    # after long_window - 1 - quarantine_exit_alerts clean ticks. Trusted needs a clean short window too.
+    assert first_suspicious == p.long_window - 1 - p.quarantine_exit_alerts
+    assert first_trusted == max(first_suspicious + 1, p.short_window - 1)
     assert d.cause is None and d.evidence[0].release == "raw"
 
 
 def test_scattered_alerts_accumulate_but_a_short_burst_does_not_quarantine(engine):
-    # Like a real attack: one alert every third tick for 48 ticks.
-    states = [decide(engine, t, tick(t), scores(t, alert=t % 3 == 0))[CELL].state for t in range(48)]
+    p = engine.policy
+    assert 3 * p.quarantine_alerts <= p.long_window            # one alert every third tick fits the window
+    states = [decide(engine, t, tick(t), scores(t, alert=t % 3 == 0))[CELL].state
+              for t in range(3 * p.quarantine_alerts)]
     assert "quarantined" in states
     other = ResponseEngine()
-    burst = [decide(other, t, tick(t, sensors=[CELL]), scores(t, alert=t in (5, 6, 7)))[CELL].state for t in range(30)]
-    assert "quarantined" not in burst and "suspicious" in burst
+    burst = range(5, 5 + p.suspicious_alerts)
+    states = [decide(other, t, tick(t, sensors=[CELL]), scores(t, alert=t in burst))[CELL].state
+              for t in range(5 + p.short_window)]
+    assert "quarantined" not in states and "suspicious" in states
 
 
 def test_no_flapping_while_suspicious(engine):
-    for t in range(3):
+    p = engine.policy
+    for t in range(p.suspicious_alerts):
         decide(engine, t, tick(t), scores(t, alert=True))
-    states = [decide(engine, t, tick(t), scores(t))[CELL].state for t in range(3, 3 + engine.policy.short_window)]
-    # Stays suspicious until the 3 alerts have left the 12-tick window, then trusted.
+    states = [decide(engine, t, tick(t), scores(t))[CELL].state
+              for t in range(p.suspicious_alerts, p.suspicious_alerts + p.short_window)]
+    # Stays suspicious until the alerts have left the short window, then trusted.
     assert states[:-1] == ["suspicious"] * (len(states) - 1) and states[-1] == "trusted"
 
 
 def test_unscored_ticks_do_not_age_the_alert_window(engine):
-    for t in range(3):
+    p = engine.policy
+    for t in range(p.suspicious_alerts):
         decide(engine, t, tick(t), scores(t, alert=True))
-    for t in range(3, 50):
+    for t in range(p.suspicious_alerts, p.long_window + 20):
         d = decide(engine, t, tick(t), scores(t).iloc[0:0])[CELL]
         assert d.category == "unscored"
-    assert d.state == "suspicious" and d.alert_count_short == 3
+    assert d.state == "suspicious" and d.alert_count_short == p.suspicious_alerts
 
 
 def test_gap_is_noted_not_counted(engine):
-    d = decide(engine, 0, tick(0, status={"RH_HHM": "gap"}), scores(0))[CELL]
+    d = decide(engine, 0, tick(0, status={"RH": "gap"}), scores(0))[CELL]
     assert d.category == "nominal" and d.state == "trusted" and d.trust_score == 1.0
     assert "gap" in d.explanation
 
@@ -175,7 +183,7 @@ def test_gap_is_noted_not_counted(engine):
 def test_imputation_uses_only_trusted_neighbours_this_tick(engine):
     for peer in PEERS[:3]:
         engine.sensors[peer].state, engine.sensors[peer].cause = "quarantined", "provenance"
-    d = decide(engine, 0, tick(0, status={"T_zAvgTerr_HHM": "replay"}), scores(0))[CELL]
+    d = decide(engine, 0, tick(0, status={"T_z300m": "replay"}), scores(0))[CELL]
     t = d.evidence[0]
     assert (t.release, t.imputation_neighbors) == ("withheld", 1)            # one trusted peer < min_neighbors
     assert [e.release for e in d.evidence[1:]] == ["raw", "raw"]
@@ -184,15 +192,15 @@ def test_imputation_uses_only_trusted_neighbours_this_tick(engine):
 
 def test_replayed_old_record_counts_when_it_arrives(engine):
     decide(engine, 0, tick(0), scores(0))
-    old = verdict(CELL, "T_zAvgTerr_HHM", 280.0, 5, status="replay", stamp=0)
+    old = verdict(CELL, "T_z300m", 280.0, 5, status="replay", stamp=0)
     d = decide(engine, 5, [old] + tick(5), scores(5))[CELL]
     assert d.category == "provenance_failure" and d.provenance_failures_recent == 1
     assert d.evidence[0].provenance_status == "valid" and d.evidence[0].release == "raw"   # tick's own reading was fine
 
 
 def test_future_readings_wait_and_unknown_or_malformed_create_no_sensor(engine):
-    engine.on_verdict(*verdict(CELL, "RH_HHM", 60, 1))
-    engine.on_verdict(*verdict("intruder_1", "RH_HHM", 60, 0, status="unknown_sensor"))
+    engine.on_verdict(*verdict(CELL, "RH", 60, 1))
+    engine.on_verdict(*verdict("intruder_1", "RH", 60, 0, status="unknown_sensor"))
     junk = VerifiedReading(schema_version="1.0", reading=None, status="malformed", signature_verified=None,
                            checked_at=T0, raw_message_sha256=b"\1"*32)
     engine.on_verdict(99, junk)
@@ -205,7 +213,7 @@ def test_future_readings_wait_and_unknown_or_malformed_create_no_sensor(engine):
 
 
 def test_redelivered_verdicts_are_ignored(engine):
-    item = verdict(CELL, "T_zAvgTerr_HHM", 280.0, 0, status="bad_signature")
+    item = verdict(CELL, "T_z300m", 280.0, 0, status="bad_signature")
     engine.on_verdict(*item)
     engine.on_verdict(*item)
     assert len(engine.pending) == 1 and len(list(engine.audit.entries("provenance_event"))) == 1
@@ -218,11 +226,36 @@ def test_ticks_must_increase_and_policy_validation(engine):
     with pytest.raises(ValueError):
         TrustPolicy(suspicious_alerts=0)
     with pytest.raises(ValueError):
-        TrustPolicy(quarantine_alerts=30)
-    assert alphas_from_policy([{"alpha": 1e-4}, {"alpha": 1e-3}, {"alpha": 1e-2}]) == {
-        "temperature_c": 1e-4, "relative_humidity_pct": 1e-3, "precip_mm_30min": 1e-2}
-    assert set(grid_neighbors("wn_grid_y0_x5")) == {"wn_grid_y1_x5", "wn_grid_y0_x4", "wn_grid_y0_x6"}
-    assert grid_neighbors("sensor-1") == ()
+        TrustPolicy(quarantine_alerts=TrustPolicy().long_window + 1)
+    selected = {"T": {"alpha": 1e-4}, "RH": {"alpha": 1e-3}, "Precip": {"alpha": 1e-2}}
+    assert alphas_from_selection(selected) == {"temperature_c": 1e-4, "relative_humidity_pct": 1e-3,
+                                               "precip_mm_5min": 1e-2}
+
+
+def test_quantities_match_the_data_configuration():
+    from adapters.wegenernet_stations import quantities
+    assert {v: q for q, (_, _, v) in quantities().items()} == QUANTITIES
+
+
+def test_threshold_tool_replicates_the_state_machine():
+    """eval/layer4_thresholds.py replays thousands of sequences with a vectorised copy of the anomaly
+    rule; it must give the same states as ResponseEngine."""
+    import numpy as np
+    from eval.layer4_thresholds import counts, states
+    rng = np.random.default_rng(3)
+    T, S = 400, 3
+    alerted = rng.random((T, S)) < 0.06
+    alerted[100:180, 1] = rng.random(80) < 0.5                # an attack-like burst
+    scored = rng.random((T, S)) > 0.05
+    p = TrustPolicy(short_window=12, suspicious_alerts=3, long_window=36, quarantine_alerts=8, quarantine_exit_alerts=2)
+    replica = states(counts(alerted, scored, p.short_window), counts(alerted, scored, p.long_window), p)
+    code = {"trusted": 0, "suspicious": 1, "quarantined": 2}
+    for s in range(S):
+        engine = ResponseEngine(policy=p)
+        for t in range(T):                                    # the station reports every tick, as in operation
+            rows = scores(t, alert=bool(alerted[t, s])) if scored[t, s] else scores(t).iloc[0:0]
+            d = decide(engine, t, tick(t, sensors=[CELL]), rows)[CELL]
+            assert code[d.state] == replica[t, s], (s, t)
 
 
 # ---------------------------------------------------------------- real Layer 1 (signer + verifier)
@@ -253,7 +286,7 @@ def test_real_layer1_tamper_and_replay(tmp_path, engine):
         # Tick 2: the centre's temperature value is altered in transit; the signature is left as signed ...
         from core.provenance.codec import decode_reading, encode_reading
         verdicts = sign_tick(2)
-        original = decode_reading(payloads[(CELL, "T_zAvgTerr_HHM", 2)])
+        original = decode_reading(payloads[(CELL, "T_z300m", 2)])
         tampered = encode_reading(original.model_copy(update={"value": original.value + 5.0}))
         event_id, event = session.verifier.verify(tampered, topic=f"sensors/raw/{CELL}")
         assert event.status == "bad_signature"
@@ -262,13 +295,13 @@ def test_real_layer1_tamper_and_replay(tmp_path, engine):
         assert d.evidence[0].release == "raw" and d.evidence[0].raw_value == 282.0  # the genuine reading flows
         # ... and at tick 3 an authentic tick-0 message is replayed.
         verdicts = sign_tick(3)
-        event_id, event = session.verifier.verify(payloads[(CELL, "RH_HHM", 0)], topic=f"sensors/raw/{CELL}")
+        event_id, event = session.verifier.verify(payloads[(CELL, "RH", 0)], topic=f"sensors/raw/{CELL}")
         assert event.status == "replay"
         d = decide(engine, 3, verdicts + [(event_id, event)], scores(3))[CELL]
-        assert d.category == "provenance_failure" and "RH_HHM=replay" in d.explanation
+        assert d.category == "provenance_failure" and "RH=replay" in d.explanation
         assert d.state == "trusted" and d.provenance_failures_recent == 2
-        # A third failure within the 4-tick provenance window (another replay) quarantines the sensor.
-        event_id, event = session.verifier.verify(payloads[(CELL, "Precip_HHS", 0)], topic=f"sensors/raw/{CELL}")
+        # A third failure within the provenance window (another replay) quarantines the sensor.
+        event_id, event = session.verifier.verify(payloads[(CELL, "Precip", 0)], topic=f"sensors/raw/{CELL}")
         d = decide(engine, 4, sign_tick(4) + [(event_id, event)], scores(4))[CELL]
         assert (d.state, d.cause) == ("quarantined", "provenance")
         assert engine.audit.verify()[0]

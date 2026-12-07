@@ -1,114 +1,206 @@
-"""Build a demo Layer 4 audit log for the dashboard.
+"""End-to-end demo on real data: the four layers over 12 hours of the 155 stations, with three attacks.
 
-    python -m scripts.demo_layer4 [--out local/layer4-demo.sqlite3]
+    python -m scripts.demo_layer4 [--day 2024-03-05] [--hours 12] [--out local/layer4-demo.sqlite3]
+    python -m scripts.demo_layer4 --replace-csv my_attack.csv     # your own attack instead of the three below
+    python -m dashboard.app --db local/layer4-demo.sqlite3
 
-Layer 1 is real: the production signer and verifier (public OFFLINE TEST keys) sign and verify
-every reading of a 3x3 grid of sensors for two days. Layer 3 is a STAND-IN: until a trained detector
-is available, its rows are generated here in the real ``score_stream`` format and marked as synthetic
-in the audit log. Scenarios:
+Needs the 5-minute data in data/ and pipeline5's frozen model (``python -m pipeline5.stages all``).
+Takes about 4 minutes.
 
-* wn_grid_y2_x2: +3 K bias on temperature from tick 40 to 70, signed at the source (signature valid);
-  the stand-in Layer 3 alerts on about one tick in three, like the real detector's 2024 point recall.
-* wn_grid_y1_x3: three forged (tampered in transit) messages within two ticks -> provenance quarantine.
-* wn_grid_y3_x1: one replayed old message at tick 30 -> flagged only.
-* every sensor: rare short false-alert bursts, as measured on clean 2024 data.
+- Layer 1: every reading is signed at its station (public OFFLINE TEST keys) and checked by the
+  production verifier.
+- Layer 2: ``StationEngine`` validates and aligns each 5-minute interval (FeatureWindows).
+- Layer 3: the frozen pipeline5 selection scores each interval (``core.layer3.Detector``). Its
+  25-hour buffer is filled from the archive before the demo starts.
+- Layer 4: ``ResponseEngine`` decides for every station and writes the hash-chained audit log.
+
+Attacks (default stations; the day is in the 2024 test year):
+
+- spoofed sensor: +2 K on temperature at SPOOFED for 6 hours, added before signing. The signature
+  is valid, so only Layer 3 can see it;
+- forged messages: three readings of FORGED altered in transit within 10 minutes (signature broken);
+- replay: one authentic old record of REPLAYED sent again.
+
+``--replace-csv`` replaces these three with your own attack: a CSV with the columns ``time, site_id,
+variable, value`` (time = 5-minute interval end in UTC, variable T, RH or Precip, value in degC, % or
+mm per 5 min), the format ``scripts/try_detector.py`` reads and writes. Each value replaces the
+recorded one at its station before signing, as a compromised sensor would send it. The demo then
+starts at 00:00 of the first day in the file and runs until 2 hours after its last time (at most
+3 days; about 4 minutes per 12 hours).
 """
 from __future__ import annotations
 
 import argparse
-import math
+import json
 import tempfile
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from adapters.dataset import Measurement
-from attacks.scenario import DatasetExperiment
-from core.provenance.codec import decode_reading, encode_reading
-from core.response.auditlog import AuditLog
-from core.response.trust import ResponseEngine
-
-T0 = datetime(2024, 1, 1, 0, 30, tzinfo=timezone.utc)
-TICKS = 96
-SENSORS = [f"wn_grid_y{y}_x{x}" for y in (1, 2, 3) for x in (1, 2, 3)]
-QUANTITIES = {"T_zAvgTerr_HHM": "K", "RH_HHM": "%", "Precip_HHS": "mm"}
-VARIABLES = {"T_zAvgTerr_HHM": "temperature_c", "RH_HHM": "relative_humidity_pct", "Precip_HHS": "precip_mm_30min"}
-BIASED, FORGED, REPLAYED = "wn_grid_y2_x2", "wn_grid_y1_x3", "wn_grid_y3_x1"
-ATTACK = range(40, 71)
+SPOOFED, FORGED, REPLAYED = "grid_y083_x113", "grid_y113_x053", "grid_y038_x158"
+SPOOF_TICKS = range(24, 96)                  # 2 h ... 8 h into the demo
+SPOOF_KELVIN = 2.0
+KELVIN = 273.15                              # the source sends temperature in K
+FORGE = {(60, "T_z300m"), (60, "RH"), (61, "Precip")}
+REPLAY_TICK, REPLAY_FROM = 30, 2
 
 
-def truth(sensor, quantity, t, rng):
-    """Smooth synthetic weather: diurnal temperature/humidity, rain on day 2 afternoon."""
-    y, x = int(sensor.split("_y")[1].split("_")[0]), int(sensor.split("_x")[1])
-    phase = 2 * math.pi * (t / 48)
-    if quantity == "T_zAvgTerr_HHM":
-        return 275 + 4 * math.sin(phase - 2) + 0.2 * (y + x) + rng.normal(0, 0.1)
-    if quantity == "RH_HHM":
-        return min(100.0, 75 - 12 * math.sin(phase - 2) + rng.normal(0, 0.5))
-    return max(0.0, rng.normal(0.4, 0.2)) if 70 <= t <= 80 else 0.0
+def jury_values(path, quantities):
+    """``{(UTC-naive interval end, station, source quantity): value in source units}`` from the CSV."""
+    from scripts.try_detector import VARIABLES, read_replacements
+    df = read_replacements(path)
+    names = list(quantities)                         # pipeline5's variable order: T, RH, Precip
+    out = {}
+    for time, station, variable, value in df.itertuples(index=False):
+        q = names[VARIABLES[variable]]
+        out[(pd.Timestamp(time), station, q)] = value + KELVIN if quantities[q][0] == "K" else value
+    return df, out
 
 
-def build(out):
-    rng = np.random.default_rng(7)
+def build(out, day=None, hours=None, replace=None):
+    from adapters.wegenernet import load_range
+    from adapters.wegenernet_stations import StationSource, nearest
+    from attacks.scenario import DatasetExperiment
+    from core.layer3 import Detector, Snapshot
+    from core.processing.stations import StationEngine
+    from core.provenance.codec import decode_reading, encode_reading
+    from core.response.auditlog import AuditLog
+    from core.response.trust import ResponseEngine, alphas_from_selection
+    from pipeline5.common import REPORTS, read_json
+
+    jury, df = {}, None
+    if replace is not None:
+        from adapters.wegenernet_stations import quantities
+        df, jury = jury_values(replace, quantities())
+        first_day = df.time.min().floor("D")
+        day = day or str(first_day.date())
+        hours = hours or float(np.ceil((df.time.max() - pd.Timestamp(day)) / pd.Timedelta(hours=1)) + 2)
+    day = np.datetime64(day or "2024-03-05", "D")
+    hours = hours or 12
+    ticks = int(hours * 12)
+    if not 0 < ticks <= 3 * 288:
+        raise ValueError("hours must be in (0, 72]")
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    if out.exists():
-        out.unlink()
+    out.unlink(missing_ok=True)
+
+    source = StationSource(day, day + int(np.ceil(ticks / 288)))
+    builtin = replace is None
+    if builtin:
+        for station in (SPOOFED, FORGED, REPLAYED):
+            if station not in source.site_ids:
+                raise ValueError(f"{station} is not a selected station")
+    else:
+        unknown = sorted(set(df.site_id) - set(source.site_ids))
+        if unknown:
+            raise ValueError(f"unknown station(s) in {replace}: {unknown[:5]}")
+    neighbors = nearest(source.sites)
+    detector = Detector.from_disk()
+    archive = load_range(day - 2, day)               # the 25 hours before the demo, for Layer 3's buffer
+    n = detector.scorer.size
+    detector.prefill(archive.starts[-n:], archive.values[-n:], archive.flags[-n:])
+    engine = StationEngine(source.site_ids, neighbors, source.quantities)
+    snapshot = Snapshot(source.site_ids, source.quantities)
+    selected = read_json(REPORTS / "selection.json")["selected"]
+    summary = {"layer3_alerts": 0, "provenance_failures": 0, "state_changes": []}
+    if not builtin:
+        summary["csv_values_applied"] = 0
+
     with tempfile.TemporaryDirectory() as td, AuditLog(out) as log:
-        session = DatasetExperiment(Path(td), SENSORS, "layer4-dashboard-demo", offline_memory=True)
-        engine = ResponseEngine(audit=log, alphas={v: 1e-3 for v in VARIABLES.values()})
-        log.append(T0, "demo_notice", {"layer1": "real signer/verifier, public OFFLINE TEST keys",
-                                       "layer3": "SYNTHETIC stand-in rows (no trained detector yet)"})
-        payloads = {}
+        session = DatasetExperiment(Path(td), source.site_ids, "layer4-dashboard-demo", offline_memory=True)
+        response = ResponseEngine(audit=log, alphas=alphas_from_selection(selected), neighbors=neighbors)
+        first = None
         try:
-            for t in range(TICKS):
-                ts = T0 + timedelta(minutes=30 * t)
-                verdicts = []
-                for sensor in SENSORS:
-                    for quantity, unit in QUANTITIES.items():
-                        value = truth(sensor, quantity, t, rng)
-                        if sensor == BIASED and quantity == "T_zAvgTerr_HHM" and t in ATTACK:
-                            value += 3.0                     # injected before signing: signature stays valid
-                        m = Measurement(sensor_id=sensor, observed_at=ts, quantity=quantity, value=float(value),
-                                        unit=unit, source_id="demo", source_record_id=f"{sensor}:{quantity}:{t}")
-                        event_id, event, payload = session.verify(m)
-                        payloads[(sensor, quantity, t)] = payload
-                        verdicts.append((event_id, event))
-                if t in (60, 61):                            # forged values in transit (signature not redone)
-                    for quantity in (("T_zAvgTerr_HHM", "RH_HHM") if t == 60 else ("Precip_HHS",)):
-                        original = decode_reading(payloads[(FORGED, quantity, t)])
-                        forged = encode_reading(original.model_copy(update={"value": original.value + 10.0}))
-                        verdicts.append(session.verifier.verify(forged, topic=f"sensors/raw/{FORGED}"))
-                if t == 30:                                  # an authentic old record replayed
-                    verdicts.append(session.verifier.verify(payloads[(REPLAYED, "RH_HHM", 2)],
-                                                            topic=f"sensors/raw/{REPLAYED}"))
-                rows = []
-                if t >= 48 // 4:                             # stand-in warm-up: first 12 ticks unscored
-                    for sensor in SENSORS:
-                        y, x = sensor.split("_y")[1].split("_x")
-                        for quantity, variable in VARIABLES.items():
-                            attacked = sensor == BIASED and quantity == "T_zAvgTerr_HHM" and t in ATTACK
-                            alert = bool(attacked and rng.random() < 0.33) or bool(rng.random() < 0.0006)
-                            p = float(rng.uniform(1e-6, 1e-4) if alert else rng.uniform(0.01, 1.0))
-                            rows.append({"time": pd.Timestamp(ts).tz_localize(None), "site_id": f"grid_y{int(y):03d}_x{int(x):03d}",
-                                         "variable": variable, "p_value": p, "alert": alert})
-                for event_id, event in verdicts:
-                    engine.on_verdict(event_id, event)
-                engine.step(ts, pd.DataFrame(rows))
+            for k, (end, samples, evidence) in enumerate(source.snapshots()):
+                if k >= ticks:
+                    break
+                if first is None and not builtin:
+                    first = end
+                    stations_hit = sorted(set(df.site_id))
+                    log.append(end, "demo_notice", {
+                        "data": f"WegenerNet 5-minute data, {len(source.site_ids)} stations, {hours:g} h from {end:%Y-%m-%d %H:%M} UTC",
+                        "layer1": "real signer and verifier, public OFFLINE TEST keys",
+                        "layer3": "frozen pipeline5 selection (live scorer)",
+                        "attacks": {Path(replace).name: f"{len(df)} values on {', '.join(sorted(set(df.variable)))} at "
+                                    f"{len(stations_hit)} station(s) ({', '.join(stations_hit[:3])}"
+                                    f"{', ...' if len(stations_hit) > 3 else ''}), "
+                                    f"{df.time.min():%Y-%m-%d %H:%M} to {df.time.max():%Y-%m-%d %H:%M} UTC, "
+                                    "written at the source before signing"}})
+                if first is None:
+                    first = end
+                    log.append(end, "demo_notice", {
+                        "data": f"WegenerNet 5-minute data, {len(source.site_ids)} stations, {hours} h from {end:%Y-%m-%d %H:%M} UTC",
+                        "layer1": "real signer and verifier, public OFFLINE TEST keys",
+                        "layer3": "frozen pipeline5 selection (live scorer)",
+                        "attacks": {SPOOFED: f"+{SPOOF_KELVIN:g} K on temperature from "
+                                             f"{end + SPOOF_TICKS.start * timedelta(minutes=5):%H:%M} to "
+                                             f"{end + SPOOF_TICKS.stop * timedelta(minutes=5):%H:%M}, signed at the source",
+                                    FORGED: f"3 readings altered in transit at {end + 60 * timedelta(minutes=5):%H:%M}-"
+                                            f"{end + 61 * timedelta(minutes=5):%H:%M}",
+                                    REPLAYED: f"old record replayed at {end + REPLAY_TICK * timedelta(minutes=5):%H:%M}"}})
+                verdicts, l2_events, l2_evidence = [], [], []
+                key = pd.Timestamp(end).tz_convert(None)
+                for sample, meta in zip(samples, evidence):
+                    if jury and (key, sample.sensor_id, sample.quantity) in jury:
+                        sample = sample.model_copy(update={"value": float(jury[key, sample.sensor_id, sample.quantity])})
+                        summary["csv_values_applied"] += 1
+                    if builtin and sample.sensor_id == SPOOFED and sample.quantity == "T_z300m" and k in SPOOF_TICKS \
+                            and sample.value is not None:
+                        sample = sample.model_copy(update={"value": sample.value + SPOOF_KELVIN})
+                    payload = session.sign(sample)
+                    if builtin and sample.sensor_id == REPLAYED and sample.quantity == "RH" and k == REPLAY_FROM:
+                        old = payload
+                    if builtin and sample.sensor_id == FORGED and (k, sample.quantity) in FORGE:
+                        reading = decode_reading(payload)
+                        payload = encode_reading(reading.model_copy(update={"value": (reading.value or 0.0) + 10.0}))
+                    event_id, verdict = session.deliver(payload, sample.sensor_id)
+                    session.verifier.acknowledge(event_id)
+                    verdicts.append((event_id, verdict))
+                    l2_events.append(verdict)
+                    l2_evidence.append(meta)
+                if builtin and k == REPLAY_TICK:
+                    event_id, verdict = session.deliver(old, REPLAYED)     # reaches Layer 4 only
+                    session.verifier.acknowledge(event_id)
+                    verdicts.append((event_id, verdict))
                 session.discard_delivered()
+
+                snapshot.start(end)
+                for window, _, _ in engine.process(end, l2_events, l2_evidence):
+                    snapshot.add_window(window)
+                rows = detector.push(snapshot)
+                for explanation in detector.explanations():
+                    log.append(end, "layer3_alert", explanation, sensor_id=explanation["station"])
+                    summary["layer3_alerts"] += 1
+                for event_id, verdict in verdicts:
+                    response.on_verdict(event_id, verdict)
+                for d in response.step(end, rows):
+                    summary["provenance_failures"] += d.category == "provenance_failure"
+                    if d.state != d.previous_state:
+                        summary["state_changes"].append(f"{d.ts:%H:%M} {d.sensor_id} {d.previous_state} -> {d.state}"
+                                                        f" ({d.cause or 'recovered'})")
+                if k % 24 == 23:
+                    print(f"{end:%H:%M} UTC: {k + 1}/{ticks} intervals", flush=True)
         finally:
             session.close()
         ok, count, _ = log.verify()
+    if not builtin and summary["csv_values_applied"] < len(df):
+        print(f"note: {len(df) - summary['csv_values_applied']} of {len(df)} CSV values fall outside the demo "
+              "window or on a missing interval and were not sent")
     print(f"Wrote {out}: {count} audit entries, chain {'OK' if ok else 'BROKEN'}")
-    return out
+    print(json.dumps(summary, indent=2))
+    return out, summary
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--day", default=None, help="first day to stream (default 2024-03-05; 2024 = test year)")
+    parser.add_argument("--hours", type=float, default=None, help="default 12, at most 72")
     parser.add_argument("--out", default="local/layer4-demo.sqlite3")
-    build(parser.parse_args(argv).out)
+    parser.add_argument("--replace-csv", type=Path, help="your own attack: time, site_id, variable, value")
+    a = parser.parse_args(argv)
+    build(a.out, a.day, a.hours, a.replace_csv)
 
 
 if __name__ == "__main__":

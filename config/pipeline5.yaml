@@ -1,0 +1,133 @@
+# Layer 3 pipeline for the 5-minute WegenerNet BD data ("pipeline5").
+# Every duration is written in MINUTES and converted to 5-min steps in code,
+# so window lengths keep their physical meaning.
+# Full description: docs/PIPELINE5.md. Notebook: notebooks/03_train_evaluate.ipynb.
+version: pipeline5-v2.1
+step_minutes: 5
+seed: 2026
+threads: 12
+
+# --- Step 2: splits -----------------------------------------------------------
+# 14-day episodes. Each episode is scored independently; its first 24 h are
+# history only (warmup) and never scored.
+episode_days: 14
+warmup_minutes: 1440
+splits:
+  train: ["2022-01-01", "2023-01-01"]        # fit references + supervised training (26 episodes)
+  development: ["2023-01-01", "2024-01-01"]  # 26 two-week blocks, alternating:
+  calibration_blocks: even                   #   blocks 0,2,4,... nominal calibration (all seasons)
+  validation_blocks: odd                     #   blocks 1,3,5,... model/threshold selection (all seasons)
+  test: ["2024-01-01", "2025-01-01"]         # run ONCE after the selection is frozen (26 episodes)
+
+# --- Step 4: features --------------------------------------------------------
+features:
+  short_minutes: 60        # 1 h windows
+  medium_minutes: 360      # 6 h windows
+  long_minutes: 1440       # 24 h windows (also the live buffer length)
+  neighbours: 6            # nearest stations for the robust median reference
+  far_reference_m: 8000    # far reference: stations more than 8 km away
+  scan_radii_m: [1500, 3000, 6000]   # disc scan for patch attacks (same radii as attacks)
+  kriging_ridge: 0.01      # ridge on the learned covariance (trade-off sensitivity / leakage)
+  kriging_fit_stride: 3    # every 3rd 2022 step to estimate the covariance
+  robust_kriging:          # gross outliers (|z_krig| > z_max) and impossible values are left out of
+    z_max: 8.0             #   the OTHER stations' kriging and the disc scan (T and RH; rain cells are real)
+    variables: [0, 1]
+  run_cap_minutes: 1440    # unchanged-run length is capped at 24 h
+  rh_saturation: 99.5      # RH at or above this is saturation (runs there are natural)
+  neighbour_wet_mm: 0.0    # rain > this is "wet"
+
+# --- Steps 1 and 7: attacks ---------------------------------------------------
+# One event per family per episode. Amplitude sets differ between development
+# and test so the test also checks amplitudes that were never trained on.
+attacks:
+  families: [offset, drift, spike, noise, flatline, stuck, multi_offset, gain,
+             intermittent_offset, realistic_replace, cycle_shaped, network_bias,
+             rain_scale, rain_suppress, rain_inject]
+  extra_families: [invalid_range, multivariate]
+  duration_minutes: [60, 360, 1440, 2880]   # 1 h, 6 h, 24 h, 48 h
+  spike_steps: [1, 3]                       # spikes last 5-15 min
+  temperature_amplitudes: {dev: [0.5, 1.0, 2.0, 4.0], test: [0.75, 1.5, 3.0]}
+  humidity_amplitudes: {dev: [5.0, 10.0, 20.0], test: [7.5, 15.0]}
+  network_bias_amplitudes: {temperature: [0.5, 1.0, 2.0], humidity: [2.5, 5.0, 10.0]}
+  patch_radii_m: [1500, 3000, 6000]
+  gain_factors: [0.5, 1.5, 2.0]
+  flatline_rho: [0.0, 0.25, 0.5]
+  intermittent_block_minutes: [120, 240, 360]
+  replace_memory_minutes: 360               # realistic_replace: splice difference fades out over ~6 h
+  replace_days_back_max: 7                  # realistic_replace replays the station's own data from 1-7 days earlier
+  rain_scale_factors: [0.5, 2.0, 4.0]
+  rain_suppress_factors: [0.0, 0.1, 0.25]
+  rain_inject_mm_per_hour: [1.0, 2.0, 4.0]
+  rain_onset_min_mm: 0.1                    # rain_scale/suppress start on >= 0.1 mm/5 min (1.2 mm/h)
+  seeds: {train: 510000, validation: 41000, test: 371000}
+
+# --- Step 5: supervised training set ----------------------------------------
+training:
+  replicas_per_episode: 3        # 26 train episodes x 3 attack draws
+  positives_per_event: 250       # cap per event so long/network events do not dominate
+  negatives_per_episode: 5000    # random unattacked rows per episode and variable
+  neighbour_negatives_per_episode: 1500   # unattacked rows next to attacked stations
+  neighbour_negative_radius_m: 3000
+
+models:
+  # max_leaf_nodes keeps each tree small (memory and speed); 150 trees per variable
+  extra_trees: {n_estimators: 150, max_leaf_nodes: 8192, min_samples_leaf: 5, max_features: 0.5}
+  hist_gradient_boosting: {max_iter: 300, max_leaf_nodes: 31, learning_rate: 0.06,
+                           min_samples_leaf: 80, l2_regularization: 5.0}
+  isolation_forest: {n_estimators: 100, max_samples: 256, rows: 200000}
+
+# --- Steps 2 and 6: calibration and decision --------------------------------
+calibration:
+  # pooled / seasonal: tails from the 13 calibration blocks of 2023.
+  # rolling: every 14 days, tails from the nominal scores of the 28 days
+  # before the scored block (score bank in data/processed/pipeline5/bank).
+  modes: [pooled, seasonal, rolling]
+  rolling_days: 28
+  time_stride: 2                 # use every 2nd step of the calibration blocks
+  min_group: 20000
+selection:
+  false_episode_budget_per_stream_day: 0.05
+  alpha_grid: [0.000001, 0.000003, 0.00001, 0.00003, 0.0001, 0.0003, 0.001, 0.003, 0.01]
+  union_unsupervised_alpha: [0.000001, 0.00001]
+  confirmation: [direct, hybrid]  # hybrid: p<=alpha/10 alerts at once, otherwise 2 of last 3 steps
+  min_coverage: 0.95
+  # Union rules (supervised OR unsupervised) are scored on the leaderboard and in
+  # leave-one-family-out, but not selected: on 2023 validation they cost more precision
+  # than they add recall.
+  allow_union: false
+  union_f1_margin: 0.0
+  # RH must use rolling recalibration: the WegenerNet - GeoSphere RH difference moved by
+  # +1.2 % from 2022 to 2023 (sensor drift), so tails from older data raise false alarms.
+  required: {RH: {mode: rolling}}
+
+# --- Network check: network-wide bias against GeoSphere Austria stations -----
+network_check:
+  window_minutes: [60, 360, 1440]
+  baseline_days: 28                         # recalibrated every 14 days, like the rolling tails
+  thresholds: [3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 7.0, 8.0]
+  max_false_alarms_per_day: 0.01            # network alarms on nominal 2023 data (calibration + validation blocks)
+                                            # this rate is taken out of the T / RH stream budget (one network
+                                            # alarm is a false episode on every stream)
+
+# --- Live scorer: memory ------------------------------------------------------
+live:
+  tail_fraction: 0.01                       # keep the upper 1 % of each calibration array (alpha <= 1 %)
+
+# --- Step 7: leave-one-family-out -------------------------------------------
+lofo:
+  n_estimators: 100
+  max_training_rows: 400000
+  calibration_rows: 600000
+
+# --- Step 8: evasion sweeps (temperature unless stated) ----------------------
+evasion:
+  events_per_cell: 12
+  duration_minutes: 360
+  grids:
+    offset: [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0]
+    drift: [0.5, 1.0, 2.0, 3.0, 4.0]
+    spike: [0.5, 1.0, 1.5, 2.0, 3.0, 4.0]
+    patch_3km: [0.25, 0.5, 1.0, 1.5, 2.0, 3.0]
+    patch_6km: [0.25, 0.5, 1.0, 1.5, 2.0, 3.0]
+    network_bias: [0.25, 0.5, 1.0, 2.0]
+    rh_offset: [2.0, 4.0, 6.0, 8.0, 10.0, 15.0, 20.0]

@@ -1,7 +1,7 @@
-# Layer 3 detector (core/detection) and the attack-scenario report figures.
+# Layer 3 detector (pipeline5) and its notebooks.
 # Install after requirements.txt, which pins numpy, pandas and pytest (pyyaml is pinned here):
 #   pip install --require-hashes -r requirements.txt && pip install -r requirements-detector.txt
-# The loader refuses saved artifacts built with another numpy or scikit-learn version.
+# Keep these versions: models saved (joblib) by another scikit-learn may not load or score the same.
 pyyaml==6.0.3
 scikit-learn==1.9.1
 scipy==1.18.1
@@ -12,5 +12,8 @@ h5netcdf==1.8.2
 h5py==3.16.0
 pyarrow==26.0.0
 matplotlib==3.11.2
-# optional, for core/docs/detector_walkthrough.ipynb
+# optional, to run the notebooks
 ipykernel==7.4.0
+# optional, to rebuild them (scripts/build_notebook.py)
+nbformat==5.11.1
+nbclient==0.11.0

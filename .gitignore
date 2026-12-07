@@ -78,8 +78,12 @@ reports/*
 alarms/
 .ruff_cache/
 
-# The trained Layer 3 model is shipped in artifacts/ (data/ stays out of git)
-!/artifacts/calibration.npz
-!reports/detector-overhead.json
+# Measurement reports kept in git (data/ and the trained models stay out)
 !reports/test-results.txt
 !reports/crypto-benchmark.json
+
+# pipeline5 (5-min Layer 3): its small reports are kept; models, tails and caches stay in data/
+!reports/pipeline5/
+!reports/pipeline5/*.csv
+!reports/layer4-thresholds.csv
+!reports/layer4-thresholds.json

@@ -29,6 +29,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from core.response.auditlog import GENESIS, AuditLog, entry_hash
+from core.response.trust import TrustPolicy
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -37,6 +38,16 @@ STATE_RANK = {"quarantined": 0, "suspicious": 1, "trusted": 2}
 NAV = [("/", "Sensors"), ("/provenance", "Provenance failures"), ("/suspicious", "Authentic but suspicious"),
        ("/release", "Analyst release"), ("/audit", "Audit log")]
 DECISION_COLUMNS = "seq, ts, sensor_id, payload"
+POLICY = TrustPolicy()
+TICK_MINUTES = 5
+
+
+def hours(ticks):
+    return f"{ticks * TICK_MINUTES / 60:g} h"
+
+
+SHORT_LABEL = f"alerts / {hours(POLICY.short_window)}"
+LONG_LABEL = f"alerts / {hours(POLICY.long_window)}"
 
 
 def e(value):
@@ -250,10 +261,13 @@ def create_app(db_path, release_token=None):
         return ""
 
     def demo_banner():
-        if reader.has_kind("demo_notice"):
-            return ('<div class="banner info">Demo data: Layer 1 is the real signer and verifier; '
-                    "the Layer 3 rows are a synthetic stand-in.</div>")
-        return ""
+        notes = reader.events(["demo_notice"], limit=1)
+        if not notes:
+            return ""
+        n = notes[0]
+        attacks = "".join(f'<li><span class="mono">{e(s)}</span>: {e(a)}</li>' for s, a in n.get("attacks", {}).items())
+        return (f'<div class="banner info">Demo: {e(n.get("data", ""))}. Layer 1: {e(n.get("layer1", ""))}. '
+                f'Layer 3: {e(n.get("layer3", ""))}.<ul>{attacks}</ul></div>')
 
     @app.get("/", response_class=HTMLResponse)
     def overview():
@@ -276,11 +290,25 @@ def create_app(db_path, release_token=None):
                         e(d["cause"] or ""), f'<span class="explain">{e(d["explanation"])}</span>'] for d in changes]
         body = (chain_banner() + demo_banner() + f'<div class="cards">{cards}</div>'
                 f'<p class="muted">Last tick: {short_ts(max(d["ts"] for d in latest))} UTC</p>'
-                "<h2>Sensors</h2>" + table(["sensor", "state", "cause", "trust", "alerts / 6 h (suspicious at 3)",
-                                            "alerts / 12 h (quarantine at 6)", "L1 failures / 2 h (quarantine at 3)",
+                "<h2>Sensors</h2>" + table(["sensor", "state", "cause", "trust",
+                                            f"{SHORT_LABEL} (suspicious at {POLICY.suspicious_alerts})",
+                                            f"{LONG_LABEL} (quarantine at {POLICY.quarantine_alerts})",
+                                            f"L1 failures / {hours(POLICY.provenance_window)} "
+                                            f"(quarantine at {POLICY.provenance_quarantine_failures})",
                                             "category", "actions", "last decision"], rows, numeric=(4, 5, 6))
                 + "<h2>State changes</h2>" + table(["time", "sensor", "change", "cause", "explanation"], change_rows))
         return page("Sensors", "/", body)
+
+    def layer3_evidence(sensor_id):
+        alerts = [x for x in reader.events(["layer3_alert"], limit=20000) if x["sensor_id"] == sensor_id][:100]
+        if not alerts:
+            return ""
+        rows = [[short_ts(x["ts"]), e(x.get("variable", "")),
+                 e(f'{x["p_value"]:.1e}' if x.get("p_value") is not None else ""), e(x.get("strongest_family") or ""),
+                 e(", ".join(f"{k} {v:+.1f}" for k, v in (x.get("top_evidence") or {}).items()))] for x in alerts]
+        return ('<h2>Layer 3 evidence (latest 100 alerts)</h2><p class="note">pipeline5\'s strongest features for each '
+                "alert (robust z-scores) and the attack family its scores point to.</p>"
+                + table(["time", "variable", "p-value", "closest family", "strongest evidence"], rows))
 
     @app.get("/sensors/{sensor_id}", response_class=HTMLResponse)
     def sensor(sensor_id: str, quantity: str | None = None):
@@ -317,7 +345,8 @@ def create_app(db_path, release_token=None):
                 '<span><i style="background:var(--suspicious)"></i>suspicious</span>'
                 '<span><i style="background:var(--quarantined)"></i>quarantined</span><span>line: trust score</span></div>'
                 f'<div class="chart">{state_chart(history)}</div>'
-                "<h2>Decisions (latest 200)</h2>" + table(["time", "state", "category", "actions", "explanation"], rows))
+                + layer3_evidence(sensor_id)
+                + "<h2>Decisions (latest 200)</h2>" + table(["time", "state", "category", "actions", "explanation"], rows))
         return page(sensor_id, "", body)
 
     @app.get("/provenance", response_class=HTMLResponse)
@@ -329,7 +358,8 @@ def create_app(db_path, release_token=None):
                  e(x.get("value")), e(x.get("event_id"))] for x in reader.events(["provenance_event"])]
         body = (chain_banner() + '<p class="note">Layer 1 rejected these messages (bad signature, replay, revoked key, out of '
                 "window, chain anomaly, unknown sensor, malformed). A rejected value is never released. One failure flags the "
-                "sensor; 3 within 2 hours, or one together with a Layer 3 alert, quarantine it.</p>"
+                f"sensor; {POLICY.provenance_quarantine_failures} within {hours(POLICY.provenance_window)}, or one together "
+                "with a Layer 3 alert, quarantine it.</p>"
                 + table(["checked at", "sensor", "status", "quantity", "message timestamp", "sequence", "value", "L1 event"], rows))
         return page("Provenance failures", "/provenance", body)
 
@@ -343,7 +373,7 @@ def create_app(db_path, release_token=None):
                 for d in decisions]
         body = (chain_banner() + '<p class="note">Valid signature but Layer 3 alerted: possible physical spoofing or a '
                 "compromised node with valid keys.</p>"
-                + table(["time", "sensor", "alerted variables", "state", "alerts / 6 h", "alerts / 12 h", "actions"], rows, numeric=(4, 5)))
+                + table(["time", "sensor", "alerted variables", "state", SHORT_LABEL, LONG_LABEL, "actions"], rows, numeric=(4, 5)))
         return page("Authentic but suspicious", "/suspicious", body)
 
     def release_page(message=""):

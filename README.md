@@ -2,86 +2,83 @@
 
 A defensive prototype for the **in-situ sensing segment** of the Earth-observation chain. A digital
 signature proves *who* sent a weather reading, not that it is *true*. This system checks both: every
-reading is signed and verified (provenance), cleaned and aligned (signal processing), scored by a
-trained detector (false-data detection), and turned into a trust decision with a tamper-evident audit
-trail (response). Everything runs on a laptop CPU with public data and a software trust anchor.
-
-**Phase 1 report:** [docs/report.pdf](docs/report.pdf), IEEE conference format (LaTeX source in `docs/report/`).
+reading of 155 weather stations is signed and verified (provenance), validated and aligned (signal
+processing), scored every 5 minutes by a detector trained on real data (false-data detection), and
+turned into a trust decision with a tamper-evident audit trail (response). Everything runs on a laptop
+CPU with public data and a software trust anchor.
 
 ## The four layers
 
 ```
-sensor ──signed record──▶ L1 provenance ──verdict──▶ L2 processing ──features──▶ L3 detector ──alerts──▶ L4 trust & response
-         (Ed25519, MQTT/TLS)  core/provenance         core/processing           core/detection          core/response + dashboard
-                                    └──────────────────────── every verdict, including rejections ─────────────▲
+station ──signed record──▶ L1 provenance ──verdict──▶ L2 processing ──5-min windows──▶ L3 detector ──p-values, alerts──▶ L4 trust & response
+          (Ed25519, MQTT/TLS)  core/provenance          core/processing/stations.py     core/layer3.py + pipeline5/   core/response + dashboard
+                                     └───────────────────────── every verdict, including rejections ──────────────────────▲
 ```
 
 | Layer | What it does | Code | Documentation |
 |---|---|---|---|
-| 1. Provenance | Ed25519 signature, sequence number and hash chain per sensor; mutual-TLS MQTT; key registry with rotation and revocation | `core/provenance/`, `adapters/` | [layer1-2.md](docs/layer1-2.md), [phase2-security.md](docs/phase2-security.md), [phase3-security.md](docs/phase3-security.md) |
-| 2. Signal processing | Unit and physical validation, UTC window alignment, temporal, spectral and spatial features | `core/processing/` | [phase4-processing.md](docs/phase4-processing.md), [contracts.md](docs/contracts.md) |
-| 3. Detection | 37 causal features per reading, one Extra Trees model per variable, calibrated p-values, frozen alert rule | `core/detection/` | [core/docs/README.md](core/docs/README.md) |
+| 1. Provenance | Ed25519 signature, sequence number and hash chain per station; mutual-TLS MQTT; key registry with rotation and revocation | `core/provenance/`, `adapters/` | [layer1-2.md](docs/layer1-2.md), [phase2-security.md](docs/phase2-security.md), [phase3-security.md](docs/phase3-security.md) |
+| 2. Signal processing | Unit and physical validation, 5-minute alignment, temporal and spatial features per station | `core/processing/` | [layer1-2.md](docs/layer1-2.md), [phase4-processing.md](docs/phase4-processing.md), [contracts.md](docs/contracts.md) |
+| 3. Detection | 47 causal features (kriging against neighbours, disc scan, climatology, T–RH physics), one supervised model per variable, empirical p-values, network check against independent GeoSphere Austria stations, rule frozen before the test | `pipeline5/`, `core/layer3.py` | [PIPELINE5.md](docs/PIPELINE5.md), [notebooks/](notebooks/) |
 | 4. Trust & response | Trusted / suspicious / quarantined state, imputation from trusted neighbours, hash-chained audit log, analyst dashboard | `core/response/`, `dashboard/` | [layer4.md](docs/layer4.md), [layer4-thresholds.md](docs/layer4-thresholds.md) |
 
 ## Headline results
 
-| | Result | Source |
-|---|---|---|
-| Attacks detected (2024, two seeds, 12 families) | at least one alert on 79–82 % of attacks; 32–35 % of manipulated readings flagged | [core/docs/README.md § 5](core/docs/README.md#5-results) |
-| Precision / F1 | 57–60 % / 0.41–0.44, about 1.9× the rule ensemble on the same signals | same |
-| False alarms on clean 2024 data | 0.013 episodes per stream-day (budget 0.05) | same |
-| Attack families never seen in training | 81–100 % of attacks detected (pattern, mimicry, multivariate; two seeds) | same |
-| In-transit and stored-record tampering | caught deterministically by Layer 1 (bad signature, replay, gap, unknown sensor) | [attack_catalogue.md](docs/attack_catalogue.md) |
-| Detector latency, live | ~0.2 s per 30-minute tick for all 486 streams (median, 2-core CPU) | [reports/detector-overhead.json](reports/detector-overhead.json) |
-| Detector memory | ~0.85 GB peak RSS; model artifacts 17.6 MB | same |
-| Security overhead | 104 bytes per record; ~8,000 verifications/s and ~17,700 signatures/s on one core | [reports/crypto-benchmark.json](reports/crypto-benchmark.json) |
-| Test suite | 745 passed, 17 skipped (broker tests) | [reports/test-results.txt](reports/test-results.txt) |
+Trained on 2022, rule chosen on 2023, tested once on 2024 with attacks of 17 families (sizes and seeds
+not used in development).
+
+⟨TBD⟩
 
 ## Quick start
 
-Python 3.13 or 3.14, no GPU, no paid service. Full instructions and how to read every output:
+Python 3.14, no GPU, no paid service. Full instructions and every output explained:
 **[docs/jury-guide.md](docs/jury-guide.md)**.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate        # Windows: .venv\Scripts\activate
 python -m pip install --require-hashes -r requirements.txt
-python -m pip install -r requirements-detector.txt
-python -m pip install -r requirements-dashboard.txt -r requirements-wegenernet.txt
+python -m pip install -r requirements-detector.txt -r requirements-dashboard.txt -r requirements-wegenernet.txt
+python -m pip install -e . --no-deps
 
-python -m pytest -q tests core/tests                      # 745 passed, 17 skipped (broker tests), no data needed
-python -m eval.detector_overhead                          # detector latency and memory, no data needed
-python -m scripts.demo_attacks                            # Layer 1 attack demonstration, no data needed
-python -m scripts.demo_layer4 && python -m dashboard.app --db local/layer4-demo.sqlite3   # dashboard demo
+python -m pytest -q tests core/tests                      # no data needed
+python -m scripts.demo_attacks                            # Layer 1 under attack, no data needed
 ```
 
-With the WegenerNet data in `data/` (see the jury guide):
+With the data in `data/` ([jury guide § 4](docs/jury-guide.md#4-get-the-data)):
 
 ```bash
-python -m core.detection.pipeline --stage evaluate        # reproduce the 2024 results with the shipped model
-python -m scripts.try_detector --family drift --amplitude 4 --duration 48   # plant your own attack
+python scripts/fetch_geosphere.py                         # GeoSphere reference stations
+python -c "from adapters.wegenernet import extract; extract()"   # the 155 stations (about 5 min)
+python -m pipeline5.stages all                            # train, calibrate, select, freeze, test 2024 (⟨TBD⟩)
+python -m scripts.try_detector --family drift --amplitude 3 --minutes 1440   # attack it yourself
+python -m scripts.demo_layer4                             # the four layers on 12 h of real data, three attacks
+python -m dashboard.app --db local/layer4-demo.sqlite3    # http://127.0.0.1:8000
 ```
 
 ## Data
 
-WegenerNet Level 2 v8.0 (release 2025.1), Feldbach region, Austria, Wegener Center, University of Graz.
-DOI [10.25364/WEGC/WPS8.0-2025.1](https://doi.org/10.25364/WEGC/WPS8.0-2025.1), CC BY 4.0. The detector uses
-the half-hourly 100 m grid (2023–2024); the station attack suite uses the 5-minute station network.
+- WegenerNet Level 2 v8.0 (release 2025.1), 5-minute grids of the Feldbach region, Austria, Wegener
+  Center, University of Graz. DOI [10.25364/WEGC/WPS8.0-2025.1](https://doi.org/10.25364/WEGC/WPS8.0-2025.1),
+  CC BY 4.0. 2022–2024, sampled every 1.5 km into 155 stations.
+- GeoSphere Austria TAWES stations, 10-minute data (Data Hub `klima-v2-10min`, CC BY 4.0), for the network
+  check.
 
 ## Repository map
 
 | Path | Content |
 |---|---|
-| `core/` | The four layers, their contracts and Layer 3–4 tests |
-| `artifacts/` | The trained, hash-frozen Layer 3 model |
-| `attacks/`, `data_prep/` | Labelled attack scenarios on station data, data preparation |
-| `eval/` | Scoring, baselines, evasion sweep, performance and overhead measurements |
+| `core/` | The four layers at run time, their contracts and the Layer 3–4 tests |
+| `pipeline5/` | The Layer 3 detector: cached stages from reference to test, live scorer |
+| `notebooks/` | Executed notebooks: data exploration, station EDA, training and evaluation |
+| `adapters/` | The 5-minute data as a station cache and as signed Layer 1 records; MQTT transport |
+| `attacks/` | Layer 1 record attacks (Layer 3 attacks are in `pipeline5/attacks.py`) |
+| `eval/` | Layer 4 thresholds, cost and overhead measurements |
 | `dashboard/` | Layer 4 analyst dashboard (FastAPI, server-rendered HTML) |
 | `scripts/` | Command-line tools and demonstrations |
-| `config/` | Detector, processing and transport settings |
+| `config/` | Data, detector, processing and transport settings |
 | `docs/` | Report, guides and design documents; [project-structure.md](docs/project-structure.md) describes every folder |
-| `reports/` | Measurement outputs; `reports/README.md` says which are current |
-| `tests/` | Layer 1–2 and attack-suite tests |
+| `reports/` | Measurement outputs; [reports/README.md](reports/README.md) lists them |
+| `tests/` | Layer 1–2, station path and detector tests |
 
-Other guides: [evaluation suite](docs/evaluation-suite.md), [attack catalogue](docs/attack_catalogue.md),
-[evaluation protocol](docs/evaluation_protocol.md), [threat model](docs/threat-model.md),
-[requirement tracking](docs/requirements.md), [plain-language tour](GUIDE.md).
+More: [threat model](docs/threat-model.md), [attack catalogue](docs/attack_catalogue.md),
+[requirement status](docs/requirements.md), [architecture decisions](docs/architecture-decisions.md).

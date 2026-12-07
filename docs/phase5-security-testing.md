@@ -116,7 +116,7 @@ of the processing policy (10,000 events by default; at most 128 closed windows).
 boundary with source ID, source record ID, original value/unit/time/location.
 No CSV column names, timezone assumptions or missing-value codes are hard-coded. A
 concrete adapter maps a dataset's documented columns, license, timezone/unit rules
-and evaluation split (the WegenerNet adapter is `adapters/wegenernet.py`). The
+and evaluation split (the WegenerNet adapter is `adapters/wegenernet_stations.py`). The
 existing `ReferenceObservation` boundary remains the external-reference interface.
 
 ## Commands
@@ -138,10 +138,10 @@ L3 stub receipt. It explicitly reports `detection_evaluated: false`.
 
 | Step | Implemented/tested | Pending |
 | --- | --- | --- |
-| 24 | Direct FeatureWindow handoff and validated receiver stub; callback failure handling | Team acceptance and real L3 integration |
+| 24 | Direct FeatureWindow handoff and validated receiver stub; callback failure handling | Team acceptance and real L3 integration (done later: `core/layer3.py`) |
 | 25 | Typed dataset boundary with source-row traceability | Dataset mapping and integration (done later: WegenerNet) |
 | 26–29 | Post-sign tamper, unknown sensor, replay, deletion/reordering and signed chain break | Standard scenario integration (done later: `attacks/`) |
-| 30 | All eight signed attack families, L1 validation, L2 extraction and stub handoff | Real anomaly detection and evaluation |
+| 30 | All eight signed attack families, L1 validation, L2 extraction and stub handoff | Real anomaly detection and evaluation (done later: `pipeline5/`) |
 | 31 | Deterministic bounded replay of captured bytes using production L1b/L2 | Real historical dataset recordings |
 | 32 | Unit/integration tests, including real mTLS attack delivery | Native Windows Phase 5 execution |
 

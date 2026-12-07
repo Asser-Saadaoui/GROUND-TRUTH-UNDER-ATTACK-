@@ -1,6 +1,6 @@
 """TEST-ONLY helpers for the record-level (category B/C) suite.
 
-NEVER import this module from production code (``attacks/``, ``eval/``, ``data_prep/``).
+NEVER import this module from production code (``attacks/``, ``eval/``, ``pipeline5/``).
 It holds a throwaway HMAC signer with a hard-coded key and a toy reference verifier. The real
 signer is the teammates' L1 signer, passed to ``attacks.build_records`` with ``--signer``.
 ``tests/test_records.py::test_helpers_not_imported_by_production_code`` enforces this.

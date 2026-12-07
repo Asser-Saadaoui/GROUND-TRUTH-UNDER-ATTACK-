@@ -1,9 +1,8 @@
 # Threat model
 
 The defended segment is in-situ sensor ingestion into an Earth-observation
-analysis pipeline (Track 2: false-data injection). The Layer 3 attacker model,
-attack families and leakage controls are detailed in
-[core/docs/data_and_threat_model.md](../core/docs/data_and_threat_model.md); the full
+analysis pipeline (Track 2: false-data injection). The Layer 3 attack families,
+splits and leakage controls are in [PIPELINE5.md](PIPELINE5.md) (sections 2, 3 and 8); the full
 attack catalogue with expected catching layer is in [attack_catalogue.md](attack_catalogue.md).
 
 Protected assets are measurement integrity, sensor identity, freshness,
@@ -31,6 +30,6 @@ excusing missing controls.
 
 All controls in the table are implemented and tested: Layer 1 controls in
 `core/provenance/` (tests `tests/test_phase2_*`, `tests/test_phase3_*`,
-`tests/test_security_boundaries.py`), Layer 3 detection in `core/detection/`
-(`core/tests/test_detector.py`, including the leakage tests) and the Layer 4
-response in `core/response/`. Status per requirement: [requirements.md](requirements.md).
+`tests/test_security_boundaries.py`), Layer 3 detection in `pipeline5/` and
+`core/layer3.py` (`tests/test_pipeline5.py`, including the causality tests,
+and `core/tests/test_layer3.py`) and the Layer 4 response in `core/response/`. Status per requirement: [requirements.md](requirements.md).

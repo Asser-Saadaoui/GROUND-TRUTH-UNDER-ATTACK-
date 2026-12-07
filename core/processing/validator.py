@@ -5,6 +5,9 @@ import math
 from core.contracts import ProcessedReading, VerifiedReading
 
 
+STATION_UNITS = {'T_z300m': 'K', 'RH': '%', 'Precip': 'mm'}
+
+
 @dataclass(frozen=True)
 class TemperatureResult:
     value_c: float | None
@@ -51,13 +54,9 @@ def validate_reading(event: VerifiedReading) -> ProcessedReading:
     if event.reading is None:
         return ProcessedReading(provenance=event, quality_flags=('malformed_event',))
     raw = event.reading
-    # Explicit dataset quantities preserve source units; legacy temperature stays C.
-    grid_units = {'T_zAvgTerr_HM':'K', 'T_zAvgTerr_HMin':'K',
-                  'T_zAvgTerr_HMax':'K', 'RH_HM':'%', 'Precip_HS':'mm'}
-    grid_units.update({k.replace('_HM','_HHM').replace('_HS','_HHS'):v for k,v in list(grid_units.items())})
-    grid_units['T_z300m_HHM'] = 'K'
-    if raw.quantity in grid_units:
-        expected = grid_units[raw.quantity]
+    # Station quantities (WegenerNet 5-minute data) keep their source units; plain temperature is C.
+    if raw.quantity in STATION_UNITS:
+        expected = STATION_UNITS[raw.quantity]
         flags = []
         if raw.unit != expected:
             flags.append('unknown_unit')

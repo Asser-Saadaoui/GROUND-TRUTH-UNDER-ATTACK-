@@ -5,7 +5,7 @@ the previous wire record) | payload (sensor reading) | signature (64 B, Ed25519
 over seq|prev_hash|payload). The security overhead added per record is
 signature + seq + prev_hash = 104 B; the payload is the sensor data itself.
 
-CLI: uv run python -m eval.bench_crypto [--n 10000] [--run NAME]
+CLI: python -m eval.bench_crypto [--n 10000] [--run NAME]
      -> results/<run>/crypto.json
 """
 

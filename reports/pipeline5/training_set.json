@@ -1,0 +1,50 @@
+{
+  "T": {
+    "rows": 584419,
+    "positives": 77907,
+    "positives_by_family": {
+      "multivariate": 12430,
+      "multi_offset": 9280,
+      "network_bias": 8750,
+      "noise": 7148,
+      "offset": 6042,
+      "stuck": 6039,
+      "realistic_replace": 5638,
+      "cycle_shaped": 5304,
+      "drift": 4806,
+      "flatline": 4722,
+      "intermittent_offset": 3858,
+      "gain": 3804,
+      "spike": 86
+    }
+  },
+  "RH": {
+    "rows": 597579,
+    "positives": 90579,
+    "positives_by_family": {
+      "multivariate": 11626,
+      "invalid_range": 11064,
+      "network_bias": 10750,
+      "multi_offset": 7902,
+      "drift": 6422,
+      "cycle_shaped": 6314,
+      "realistic_replace": 6271,
+      "stuck": 5411,
+      "flatline": 5351,
+      "offset": 5049,
+      "gain": 5044,
+      "intermittent_offset": 4700,
+      "noise": 4621,
+      "spike": 54
+    }
+  },
+  "Precip": {
+    "rows": 517178,
+    "positives": 16358,
+    "positives_by_family": {
+      "rain_inject": 10704,
+      "rain_scale": 3022,
+      "rain_suppress": 2632
+    }
+  }
+}

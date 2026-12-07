@@ -4,7 +4,7 @@
 given as `module:function`; that function is called once per timed run with the
 suite name and must run the detector end to end on that suite.
 
-CLI: uv run python -m eval.overhead --pipeline module:function --suite dev
+CLI: python -m eval.overhead --pipeline module:function --suite NAME
      -> results/<run>/overhead.json
 """
 

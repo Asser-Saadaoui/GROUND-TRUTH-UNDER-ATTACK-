@@ -1,7 +1,7 @@
 # Internal data contracts
 
 Version 1.0 of the typed contracts between the layers (`core/contracts.py`). Generated JSON schemas are
-in `docs/schemas/`. Layer 3 consumes Layer 2 output through `core/detection/adapter.py`; Layer 4 consumes
+in `docs/schemas/`. Layer 3 consumes Layer 2 output through `core/layer3.py`; Layer 4 consumes
 Layer 1 verdicts and Layer 3 rows as described in [layer4.md](layer4.md).
 
 ## Shared rules
@@ -134,10 +134,14 @@ names or values: evaluation review must audit feature generation too.
 
 ## L3 and L4 integration
 
-The Layer 2 → Layer 3 adapter (`core/detection/adapter.py`, tested in `core/tests/test_adapter.py`) maps
-FeatureWindows to the detector's [time, site, variable] input and checks quantity and unit compatibility.
-Layer 4 (`core/response/trust.py`, tested in `core/tests/test_response.py`) consumes every Layer 1 verdict
-and the detector's `score_stream` rows.
+`core/layer3.py` (tested in `core/tests/test_layer3.py`) turns one 5-minute interval of Layer 2 output
+(station rows or FeatureWindows from `core/processing/stations.py`) into pipeline5's arrays: the three
+values and QGrid flags of every station. A value is used only if Layer 1 verified it and Layer 2 accepted
+it; T is converted from K to °C in float32, as in the training cache. `Detector` runs the frozen selection
+through pipeline5's live scorer and returns one row per scored station and variable:
+`time, site_id, variable, p_value, alert`. Layer 4 (`core/response/trust.py`, tested in
+`core/tests/test_response.py`) consumes every Layer 1 verdict and these rows. The same station id
+(`grid_yYYY_xXXX`) is the Layer 1 `sensor_id`, the Layer 2 `station_id` and the pipeline5 `site_id`.
 
 ## Phase 3 runtime boundary
 
