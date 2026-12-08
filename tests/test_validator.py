@@ -1,4 +1,4 @@
-"""The six original Phase 4 semantic cases, plus defensive edge cases."""
+"""The six original Layer 2 semantic cases, plus defensive edge cases."""
 import pytest
 from pydantic import ValidationError
 from core.contracts import SignedReading, VerifiedReading

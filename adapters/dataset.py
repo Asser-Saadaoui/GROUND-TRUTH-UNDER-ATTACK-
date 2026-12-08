@@ -1,4 +1,4 @@
-"""Dataset-independent input boundary. Concrete source schemas remain pending."""
+"""Dataset-independent input boundary: the ``Measurement`` every data source produces before signing."""
 from collections.abc import Iterable
 from typing import Protocol
 

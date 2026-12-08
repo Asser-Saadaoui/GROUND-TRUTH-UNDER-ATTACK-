@@ -1,4 +1,4 @@
-# Layer 3 detector (pipeline5) and its notebooks.
+# Layer 3 detector and its notebooks.
 # Install after requirements.txt, which pins numpy, pandas and pytest (pyyaml is pinned here):
 #   pip install --require-hashes -r requirements.txt && pip install -r requirements-detector.txt
 # Keep these versions: models saved (joblib) by another scikit-learn may not load or score the same.

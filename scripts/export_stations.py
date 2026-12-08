@@ -57,7 +57,7 @@ def export(start, end, out, warmup_days=1, *, offline_memory=True, sites=None, f
         provenance="Public reproducible OFFLINE EXPERIMENT signatures; not source authentication.",
         window="[interval end, interval end + 5 min); as_of = interval end + 5 min",
         quality="QGrid (0-2, 0 = clean) from the source file; quality metadata, not signed",
-        references="No independent reference in Layer 2; pipeline5's network check uses GeoSphere stations")
+        references="No independent reference in Layer 2; the detector's network check uses GeoSphere stations")
     started = time.monotonic()
     engine = StationEngine(source.site_ids, neighbors, source.quantities)
     partitions, sources = {}, {}

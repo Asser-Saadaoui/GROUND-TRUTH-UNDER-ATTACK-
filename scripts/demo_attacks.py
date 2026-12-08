@@ -52,7 +52,7 @@ def run_demo(root):
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix='cis-phase5-') as directory:
+    with tempfile.TemporaryDirectory(prefix='cis-attacks-') as directory:
         print(json.dumps(run_demo(Path(directory)), indent=2))
     return 0
 

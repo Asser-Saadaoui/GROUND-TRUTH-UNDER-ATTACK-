@@ -1,4 +1,4 @@
-"""Download the independent reference stations for pipeline5's network check.
+"""Download the independent reference stations for the detector's network check.
 
 GeoSphere Austria (the national weather service) runs its own TAWES stations next to
 WegenerNet. Two of them stand inside the WegenerNet area (Feldbach, Bad Gleichenberg),

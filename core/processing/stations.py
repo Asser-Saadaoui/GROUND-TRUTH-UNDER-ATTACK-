@@ -5,12 +5,12 @@ the source evidence of each reading, and returns per station:
 
 - a ``FeatureWindow``: the station's processed readings, temporal and spatial features;
 - a flat row with the same values plus, per quantity, provenance status, eligibility, quality flags,
-  observation id and QGrid value. Layer 3 reads this hand-off (``core/layer3.py``);
+  observation id and QGrid value. Layer 3 reads this hand-off (``core/detection/detector.py``);
 - lineage: which signed observations entered which feature.
 
 Only a verified, valid reading with a value enters the history. Anything else leaves a hole and
 breaks the run of identical values. A missing interval (timestamps not 5 minutes apart) clears the
-history. History is 24 h (288 intervals), the longest window pipeline5 looks back. Spatial features
+history. History is 24 h (288 intervals), the longest window the detector looks back. Spatial features
 compare a station with its nearest stations (``neighbors``) in the same interval, never with older
 values.
 

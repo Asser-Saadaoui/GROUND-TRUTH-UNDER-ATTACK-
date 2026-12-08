@@ -1,0 +1,18 @@
+{
+  "wall_seconds": 1540.9930894610006,
+  "batch_ms_per_snapshot_all_stations": 5.731477669270939,
+  "peak_rss_mib": 3495.05078125,
+  "model_bytes": {
+    "extra_trees_T.joblib": 51014537,
+    "hist_gb_T.joblib": 526485,
+    "isolation_T.joblib": 235986,
+    "extra_trees_RH.joblib": 52653597,
+    "hist_gb_RH.joblib": 528673,
+    "isolation_RH.joblib": 217293,
+    "extra_trees_Precip.joblib": 8286838,
+    "hist_gb_Precip.joblib": 494456,
+    "isolation_Precip.joblib": 170397
+  },
+  "reference_bytes": 3921640,
+  "tails_bytes": 355513958
+}

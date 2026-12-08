@@ -2,15 +2,14 @@
 
 # Architecture decisions
 
-The updated 40-step plan is the implementation baseline. Its modular structure
-and advanced capabilities supersede the older architecture's simplified layout.
+The decisions behind Layers 1 and 2, by topic.
 
 | Decision | Reason and consequence |
 | --- | --- |
 | L1a signs, L1b verifies, L2 processes | Keeps authentication independent from physical plausibility |
 | Core logic independent of MQTT | Live and deterministic replay can share verification and processing |
 | Direct Python contracts to L3/L4 | Avoids an unnecessary internal broker round trip; optional exports can be adapters |
-| Canonical CBOR signing | Implemented in Phase 2 with fixed vectors; JSON remains diagnostic |
+| Canonical CBOR signing | Implemented with fixed test vectors; JSON remains diagnostic |
 | Preserve original signed objects | Cleaning cannot erase attack evidence or change signed fields |
 | Separate key and stream IDs | Supports explicit rotation/restart policy without changing sensor identity |
 | Separate signature verdict, findings and eligibility | Authentication success does not establish data truth |
@@ -22,7 +21,7 @@ and advanced capabilities supersede the older architecture's simplified layout.
 
 The key registry must authorize streams and rotations. An attacker-selected new
 stream ID must not reset replay protection. Authentication failure must never
-advance sequence/hash-chain state. Phase 3 implements atomic state updates as detailed below, with
+advance sequence/hash-chain state. The verifier implements atomic state updates as detailed below, with
 bounded persistence, clock injection, crash recovery, duplicate delivery,
 reordering, gaps and resynchronization.
 
@@ -30,14 +29,13 @@ All eight advanced signed attack families remain planned: bias/offset, slow
 drift, spike/pulse, noise/flatten, stuck-at/freeze, synthetic mimicry, pattern
 masking and colluding neighbors. Spectral features remain conditional on
 sampling suitability; spatial/reference features remain conditional on real
-metadata and source availability. The conditional feature implementations are now present in Phase 4; all eight
-attack families remain planned for Phase 5.
+metadata and source availability. The conditional features are implemented in Layer 2; the eight signed attack
+families are in `attacks/false_data.py`.
 
-No detector, response, benchmark, long-duration stability result or challenge
-score is claimed. TLS, ACLs, secure key files, bounded CBOR and persistent
-provenance were implemented and tested in Phases 2/3.
+TLS, ACLs, secure key files, bounded CBOR and persistent provenance are
+implemented and tested.
 
-## Phase 3 decisions
+## Verification decisions (Layer 1)
 
 Keep the v1 wire and internal contracts unchanged. Use a separate receiver SQLite
 store with explicit key/stream enrollment, immutable replay history, atomic head
@@ -45,13 +43,11 @@ and verdict commits, irreversible revocation and explicit rotation. Do not advan
 a stream on gaps, invalid signatures, expired messages or wrong hashes. Missing
 predecessors may restore continuity; automatic reanchoring is deferred.
 
-Provide the shared pipeline seam now because step 16 requires all provenance
-statuses to reach L4. L2/L4 callbacks are injectable; stdout is only the demo sink.
-Consumers must deduplicate event IDs for at-least-once delivery. Actual signal
-processing, detector and response logic remain their planned phases. Detailed
-policy, limitations and recovery instructions are in `phase3-security.md`.
+Provide a shared pipeline seam because every provenance status must reach L4. L2/L4 callbacks are injectable; stdout is only the demo sink.
+Consumers must deduplicate event IDs for at-least-once delivery. Detailed
+policy, limitations and recovery instructions are in `layer1-verification.md`.
 
-## Phase 4 decisions
+## Processing decisions (Layer 2)
 
 Keep SignedReading/VerifiedReading/FeatureWindow schemas unchanged. Use a pure,
 bounded ProcessingEngine with explicit UTC interval and availability cutoff.
@@ -61,13 +57,12 @@ Snapshot IDs include policy and contents. Rolling statistics stop at missing or
 ineligible samples and stream discontinuities. Spectral calculations require
 regular sampling; absent neighbors/references yield explicit unavailable groups.
 
-Read the complete trusted verifier journal for Phase 4 snapshots because the
-optional Phase 3 analytical callback omits null and rejected observations.
+Read the complete trusted verifier journal for processing snapshots because the
+optional verifier analytical callback omits null and rejected observations.
 WindowResult carries excluded evidence, selected reference lineage and immutable
-policy alongside the unchanged FeatureWindow. Production streaming, dataset
-adapters and the actual L3/L4 consumers remain later integration work.
+policy alongside the unchanged FeatureWindow.
 
-## Phase 5: isolated replay and detector handoff
+## Isolated replay and detector hand-off
 
 The production verifier and ProcessingEngine are reused for offline evaluation.
 An explicit historical arrival clock preserves freshness semantics without
@@ -82,11 +77,10 @@ Attack transformations occur before normal signing. Post-sign wire mutations
 are a separate experiment. Attack labels and original baseline values remain
 outside the detector input contract to prevent evaluation label leakage.
 Fresh experiment keys are random; reproducibility is defined over the saved
-recording, enrollment, policies and references. Dataset schemas and detector
-outputs remain undefined until actual team inputs are supplied. The shared
+recording, enrollment, policies and references. The shared
 SignedReading, VerifiedReading and FeatureWindow schemas have not changed.
 
-## Phase 6: measurements and conservative recovery
+## Measurements and conservative recovery
 
 Transport retry wrappers preserve the production mTLS requirement and resend
 identical signed bytes. Receiver reconnects keep the original registry and
@@ -100,6 +94,6 @@ Performance controls are confined to evaluation code and owned temporary
 loopback brokers. Plaintext is not a production setting. Reports distinguish
 primitive crypto, durable filesystem work, broker ACK and subscriber callback
 latency. Resource reports identify Python-only CPU/RSS and separately traced
-Python allocations. The existing data contracts and Phase 5 attacks are preserved.
+Python allocations. The data contracts and attack experiments are unchanged.
 Metrics accept explicit evaluation labels/predictions with exact ID matching;
-no real L3 results are synthesized. Final four-layer integration remains Phase 7.
+no real L3 results are synthesized.

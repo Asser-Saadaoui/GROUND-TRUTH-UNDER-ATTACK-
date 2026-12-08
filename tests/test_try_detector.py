@@ -1,4 +1,4 @@
-"""scripts/try_detector.py: every attack family builds a spec that pipeline5's injector applies.
+"""scripts/try_detector.py: every attack family builds a spec that the detector's injector applies.
 
 No data needed: a small synthetic episode stands in for the 2024 data.
 """
@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pipeline5.attacks import inject
+from core.detection.attacks import inject
 from scripts.try_detector import FAMILIES, build_spec, describe, rain_start, variables_for
 
 CFG = {"step_minutes": 5}
@@ -87,7 +87,7 @@ def test_the_demo_reads_the_same_file_in_source_units(tmp_path):
     from datetime import datetime, timezone
 
     from adapters.wegenernet_stations import quantities
-    from scripts.demo_layer4 import jury_values
+    from scripts.demo_end_to_end import jury_values
     path = tmp_path / "attack.csv"
     pd.DataFrame({"time": ["2024-03-05T06:00:00Z", "2024-03-05T06:05:00"], "site_id": ["s1", "s1"],
                   "variable": ["T", "RH"], "value": [12.5, 40.0]}).to_csv(path, index=False)

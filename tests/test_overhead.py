@@ -1,6 +1,6 @@
 import tracemalloc
 
-from eval.overhead import measure
+from evaluation.overhead import measure
 
 PERCENTILE_KEYS = ("p50_ms", "p95_ms", "mean_ms")
 SHAPE_KEYS = (
@@ -29,7 +29,7 @@ def test_measure_reports_percentiles_and_peak():
 
 def test_crypto_overhead_roundtrip_counts():
     # Imported here so the measure() tests above do not need `cryptography`.
-    from eval.bench_crypto import crypto_overhead
+    from evaluation.crypto_benchmark import crypto_overhead
 
     out = crypto_overhead(200)
 

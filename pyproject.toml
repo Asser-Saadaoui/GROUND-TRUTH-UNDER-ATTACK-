@@ -3,9 +3,9 @@ requires = ["setuptools>=80"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "cis-challenge-layers12"
-version = "0.6.0"
-description = "Authenticated sensor transport, provenance verification and signal feature processing"
+name = "ground-truth-under-attack"
+version = "1.0.0"
+description = "Securing a weather-station network end to end: signed provenance, signal processing, anomaly detection, trust and response"
 requires-python = ">=3.14,<3.15"
 dynamic = ["dependencies"]
 
@@ -13,7 +13,7 @@ dynamic = ["dependencies"]
 dependencies = {file = ["requirements.in"]}
 
 [tool.setuptools.packages.find]
-include = ["core*", "adapters*", "attacks*", "eval*", "pipeline5*"]
+include = ["core*", "adapters*", "attacks*", "evaluation*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

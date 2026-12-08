@@ -1,4 +1,4 @@
-"""Helpers shared by pipeline5 and its 5-minute loader (adapters/wegenernet.py)."""
+"""Helpers shared by the Layer 3 detector and its 5-minute loader (adapters/wegenernet.py)."""
 from __future__ import annotations
 
 import hashlib

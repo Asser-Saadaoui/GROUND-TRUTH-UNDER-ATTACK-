@@ -2,8 +2,8 @@
 
 The defended segment is in-situ sensor ingestion into an Earth-observation
 analysis pipeline (Track 2: false-data injection). The Layer 3 attack families,
-splits and leakage controls are in [PIPELINE5.md](PIPELINE5.md) (sections 2, 3 and 8); the full
-attack catalogue with expected catching layer is in [attack_catalogue.md](attack_catalogue.md).
+splits and leakage controls are in [layer3-detection.md](layer3-detection.md) (sections 2, 3 and 8); the full
+attack catalogue with expected catching layer is in [attack-catalogue.md](attack-catalogue.md).
 
 Protected assets are measurement integrity, sensor identity, freshness,
 processing evidence, detector inputs and security decisions. Trusted components
@@ -17,7 +17,7 @@ and configured trust roots. A software trust anchor is the initial target.
 | Replay an authentic record | Per-stream sequence/time checks | Authorized resets and restarts need explicit policy |
 | Delete or reorder messages | Hash-chain and sequence findings | Network loss and malicious deletion cannot always be distinguished |
 | Control a legitimate signing sensor | Temporal/spatial/reference features and L3 detection | Valid signatures do not imply accurate observations |
-| Coordinate neighboring compromised sensors | External references and adversarial evaluation | Shared-source compromise can weaken consensus |
+| Coordinate neighboring compromised sensors | Disc scan over groups of stations (1.5–6 km), network check against independent GeoSphere stations, patch and network-wide attacks in the evaluation | Shared-source compromise can weaken consensus; small network-wide shifts stay below the network check |
 | Send malformed or oversized payloads | Bounded decoder and schema validation | Resource limits must precede parsing |
 | Poison replay state with forged messages | Authenticate before atomic state updates | Persistence and concurrency require verification |
 | Introduce evaluation labels into detection | Separate evaluation metadata and audit features | Schema exclusion alone cannot stop all leakage |
@@ -29,7 +29,6 @@ network fault and attack. These limitations guide evaluation rather than
 excusing missing controls.
 
 All controls in the table are implemented and tested: Layer 1 controls in
-`core/provenance/` (tests `tests/test_phase2_*`, `tests/test_phase3_*`,
-`tests/test_security_boundaries.py`), Layer 3 detection in `pipeline5/` and
-`core/layer3.py` (`tests/test_pipeline5.py`, including the causality tests,
-and `core/tests/test_layer3.py`) and the Layer 4 response in `core/response/`. Status per requirement: [requirements.md](requirements.md).
+`core/provenance/` (tests `tests/test_signing.py`, `tests/test_verifier.py`, `tests/test_record_codec.py`,
+`tests/test_security_boundaries.py`), Layer 3 detection in `core/detection/` (`tests/test_detection.py`, including the causality tests,
+and `tests/test_detection_handoff.py`) and the Layer 4 response in `core/response/`. Status per requirement: [requirements.md](requirements.md).

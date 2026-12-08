@@ -25,7 +25,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "A structurally valid envelope, which may still be forged or untruthful.\n\nUnit strings are intentionally not limited to C/F/K. Phase 4 applies\nquantity-specific unit semantics without discarding authenticated evidence.\nA null value represents an explicitly signed missing observation.",
+  "description": "A structurally valid envelope, which may still be forged or untruthful.\n\nUnit strings are intentionally not limited to C/F/K. Layer 2 applies\nquantity-specific unit semantics without discarding authenticated evidence.\nA null value represents an explicitly signed missing observation.",
   "properties": {
     "schema_version": {
       "const": "1.0",

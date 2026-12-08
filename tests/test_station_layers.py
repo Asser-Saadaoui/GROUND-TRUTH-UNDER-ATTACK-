@@ -184,10 +184,10 @@ REAL = (ROOT / "data" / "cache_bd" / "manifest.json").exists() and any(
 
 
 @pytest.mark.skipif(not REAL, reason="needs the 5-minute archive and the extraction cache in data/")
-def test_layers_1_2_hand_pipeline5_exactly_the_training_arrays(tmp_path):
+def test_layers_1_2_hand_the_detector_exactly_its_training_arrays(tmp_path):
     from adapters.wegenernet import load_range
     from attacks.scenario import DatasetExperiment
-    from core.layer3 import Snapshot
+    from core.detection.detector import Snapshot
     source = StationSource("2024-03-05", "2024-03-06")
     engine = StationEngine(source.site_ids, nearest(source.sites), source.quantities)
     snapshot = Snapshot(source.site_ids, source.quantities)
@@ -214,13 +214,13 @@ def test_layers_1_2_hand_pipeline5_exactly_the_training_arrays(tmp_path):
 
 
 @pytest.mark.skipif(not REAL, reason="needs the extraction cache in data/")
-def test_station_neighbours_are_pipeline5s():
+def test_station_neighbours_match_the_detector():
     from adapters.wegenernet_stations import stations
-    p5 = ROOT / "data" / "processed" / "pipeline5" / "reference.joblib"
-    if not p5.exists():
-        pytest.skip("pipeline5 has not been run")
+    reference = ROOT / "data" / "processed" / "detection" / "reference.joblib"
+    if not reference.exists():
+        pytest.skip("the detector has not been trained")
     import joblib
-    ref = joblib.load(p5)
+    ref = joblib.load(reference)
     s = stations()
     assert list(s.site_id) == list(ref.site_ids)
     assert nearest(s) == {ref.site_ids[i]: [ref.site_ids[j] for j in row] for i, row in enumerate(ref.nn)}

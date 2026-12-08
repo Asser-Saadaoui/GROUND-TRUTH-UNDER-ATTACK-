@@ -1,4 +1,4 @@
-"""Contract/dependency integration only. No application pipeline exists yet."""
+"""Contract and dependency integration."""
 
 import json
 

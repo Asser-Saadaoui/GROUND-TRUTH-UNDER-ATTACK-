@@ -1,4 +1,4 @@
-"""Plant your own attack in the 2024 data and see what Layer 3 (pipeline5) answers.
+"""Plant your own attack in the 2024 data and see what the Layer 3 detector answers.
 
     python -m scripts.try_detector                                        # +2 degC for 6 h on one station
     python -m scripts.try_detector --family drift --amplitude 3 --minutes 1440
@@ -12,7 +12,7 @@
     python -m scripts.try_detector --replace-csv local/window.csv         # your own attacked values
 
 One 14-day episode of 2024 (the test year) is loaded, the attack you describe is injected with
-pipeline5's own injector (or your values replace the recorded ones), and the episode is scored twice
+the detector's own injector (or your values replace the recorded ones), and the episode is scored twice
 with the frozen selection: as attacked and as recorded.
 
 ``--replace-csv`` takes any attack you can write as values: a CSV with the columns ``time, site_id,
@@ -20,9 +20,9 @@ variable, value`` (time = interval end in UTC, as in the Layer 3 rows; variable 
 value in degC, % or mm per 5 min). ``--export`` writes the recorded values of one station and window
 in this format (all three variables), ready to edit; rows you leave unchanged are not counted as
 attacked. The file ``--csv`` writes can be fed back too (its ``observed`` column is read as ``value``). All times must fall in one 2024
-episode. ``scripts/demo_layer4.py --replace-csv`` runs the same file through all four layers. Alerts in the recorded replay are false alarms, so the two lines at the end show whether the
-attack raised alerts anywhere else. Needs the data in data/ and a frozen pipeline5
-(``python -m pipeline5.stages all``). About one minute.
+episode. ``scripts/demo_end_to_end.py --replace-csv`` runs the same file through all four layers. Alerts in the recorded replay are false alarms, so the two lines at the end show whether the
+attack raised alerts anywhere else. Needs the data in data/ and a frozen detector
+(``python -m core.detection.stages all``). About one minute.
 """
 from __future__ import annotations
 
@@ -102,7 +102,7 @@ def variables_for(family, variable):
 
 def build_spec(family, *, site, sites_xy, variable, amplitude, start, minutes, radius_km=3.0, rho=0.0,
                days_back=2, block_minutes=120, phase=0.0, rh_per_degc=-0.92, step_minutes=5):
-    """One attack in the format of ``pipeline5.attacks.inject``."""
+    """One attack in the format of ``core.detection.attacks.inject``."""
     if family not in FAMILIES:
         raise SystemExit(f"unknown family {family!r}; choose from {', '.join(FAMILIES)}")
     n = max(1, int(round(minutes / step_minutes)))
@@ -138,7 +138,7 @@ def build_spec(family, *, site, sites_xy, variable, amplitude, start, minutes, r
     elif family == "multivariate":
         spec["amplitudes"] = [float(amplitude), float(amplitude) * rh_per_degc]
     if family in ("stuck", "flatline", "realistic_replace"):
-        spec["amplitude"] = None                          # no size, as in pipeline5's generator
+        spec["amplitude"] = None                          # no size, as in the detector's generator
     return spec
 
 
@@ -187,10 +187,10 @@ def describe(spec, ep, site_ids, step_minutes=5):
 
 def score(ep, values, ref, models, tails, cfg, pol):
     """Alerts, combined p-values and network scores of one replay with the frozen selection."""
-    from pipeline5 import decision, stages
+    from core.detection import decision, stages
     names = tuple(sorted({pol[v]["model"] for v in pol} | {"unsupervised"}))
     fs, raw = stages.score_episode(ep, values, ref, models, tails, cfg, names=names)
-    pv = stages.p_values_for(raw, tails, stages.months_season(ep), rolling=stages.rolling_for(ep.key, cfg))
+    pv = stages.p_values_for(raw, tails, stages.months_season(ep), rolling=stages.rolling_for(ep.key, cfg, models=set(names)))
     net = stages.network_scores(ref, ep, values, cfg)
     T, S, _ = values.shape
     alert, p = np.zeros((T, S, 3), bool), np.full((T, S, 3), np.nan)
@@ -198,7 +198,7 @@ def score(ep, values, ref, models, tails, cfg, pol):
         pvv = {k: a[..., v] for k, a in pv.items()}
         alert[..., v] = decision.alerts(pol[short], pvv, net[:, v]) & fs.eligible[..., v]
         p[..., v] = decision.combined_p(pol[short], pvv)
-    from pipeline5.features import FEATURES
+    from core.detection.features import FEATURES
     idx = {n: i for i, (n, *_) in enumerate(FEATURES)}
     fam = fs.X[..., [idx["s_temporal"], idx["s_spatial"], idx["s_physics"]]].copy()
     return alert, p, net, fs.eligible, fam
@@ -225,10 +225,10 @@ def main(argv=None):
                                                  "in the --replace-csv format, and stop")
     a = ap.parse_args(argv)
 
-    from pipeline5 import stages
-    from pipeline5.attacks import inject
-    from pipeline5.common import load_config, read_json, REPORTS
-    from pipeline5.data import load_episode
+    from core.detection import stages
+    from core.detection.attacks import inject
+    from core.detection.common import load_config, read_json, REPORTS
+    from core.detection.data import load_episode
 
     cfg = load_config()
     stages.verify_frozen()
@@ -237,7 +237,7 @@ def main(argv=None):
     models = stages.load_models(tuple({pol[v]["model"] for v in pol} - {"unsupervised"}))
     jury = read_replacements(a.replace_csv) if a.replace_csv else None
     if jury is not None:
-        from pipeline5.data import episode_plan
+        from core.detection.data import episode_plan
         first = jury.time.min() - pd.Timedelta(minutes=cfg["step_minutes"])      # interval start
         a.episode = next((b for b, lo, hi in episode_plan("test", cfg)
                           if np.datetime64(lo) <= np.datetime64(first) < np.datetime64(hi)), None)
@@ -251,7 +251,7 @@ def main(argv=None):
 
     warm = int(cfg["warmup_minutes"] // cfg["step_minutes"])
     if jury is not None:
-        from pipeline5.attacks import Injection
+        from core.detection.attacks import Injection
         observed, (tt, ss, vv) = replace_values(ep.values, ep.times, site_ids, jury)
         changed = np.isfinite(observed) & ~(observed == ep.values)
         if tt.min() < warm:
@@ -324,16 +324,20 @@ def report(a, cfg, ep, site_ids, spec, inj, ref, models, tails, pol, warm):
         rule = pol[short]
         ix = np.ix_(np.arange(a0, b0), spec["sites"], [v])
         ch = inj.changed[ix][..., 0] & eligible[ix][..., 0]
+        if not ch.any() and len(spec["variables"]) > 1:
+            continue                                    # e.g. an exported variable left as recorded
         hit = alert[ix][..., 0] & ch
         steps_hit = hit.any(axis=1)
         first = np.flatnonzero(steps_hit)
+        onset = int(np.flatnonzero(ch.any(axis=1))[0]) if ch.any() else 0   # delay counts from the first change
         print(f"\nAttacked {'stations' if len(spec['sites']) > 1 else 'stream'} ({short}):")
         print(f"  alerted points during the attack : {int(hit.sum()):,} of {int(ch.sum()):,} changed "
               f"({hit.sum() / max(1, ch.sum()):.0%})")
         if len(spec["sites"]) > 1:
             print(f"  stations alerted at least once   : {int(hit.any(axis=0).sum())} of {len(spec['sites'])}")
         print(f"  detected                         : "
-              + (f"YES, first alert after {first[0] * cfg['step_minutes']} min" if len(first) else "no"))
+              + (f"YES, first alert {(first[0] - onset) * cfg['step_minutes']} min after the first changed value"
+                 if len(first) else "no"))
         pw = p[ix][..., 0][ch]
         if np.isfinite(pw).any():
             print(f"  lowest p-value                   : {np.nanmin(pw):.1e} (alert when p <= {rule['alpha']:g}; "

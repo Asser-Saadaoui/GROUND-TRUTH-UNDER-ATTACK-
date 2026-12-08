@@ -1,4 +1,4 @@
-"""Provisional v1 internal contracts, independent of any dataset format.
+"""Data contracts between the layers (version 1.0), independent of any dataset format.
 
 These models validate structure, not cryptographic truth. Only the runtime
 verifier may create trusted VerifiedReading objects at the runtime boundary.
@@ -86,7 +86,7 @@ class Location(Contract):
 class SignedReading(Contract):
     """A structurally valid envelope, which may still be forged or untruthful.
 
-    Unit strings are intentionally not limited to C/F/K. Phase 4 applies
+    Unit strings are intentionally not limited to C/F/K. Layer 2 applies
     quantity-specific unit semantics without discarding authenticated evidence.
     A null value represents an explicitly signed missing observation.
     """

@@ -8,7 +8,7 @@ class ProvenancePipeline:
     """At-least-once delivery. Consumers must deduplicate stable local event IDs.
 
     A consumer exception leaves the durable event pending. One dispatcher per
-    database is supported. An L4 sink is required; L2 is optional in Phase 3.
+    database is supported. An L4 sink is required; L2 is optional.
     """
     def __init__(self, verifier: Verifier, layer4: Callable[[int, VerifiedReading], None],
                  layer2: Callable[[int, VerifiedReading], None] | None = None, *,

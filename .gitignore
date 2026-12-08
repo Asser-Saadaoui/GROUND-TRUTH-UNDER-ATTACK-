@@ -21,29 +21,6 @@ keys/*
 *.p12
 *.pfx
 data/
-reports/*
-!reports/README.md
-!reports/phase1-test-results.txt
-!reports/environment.json
-!reports/verification.md
-!reports/phase2-verification.md
-!reports/phase2-test-results.txt
-!reports/windows-phase1-validation.md
-!reports/phase3-verification.md
-!reports/phase3-test-results.txt
-!reports/phase4-verification.md
-!reports/phase4-test-results.txt
-!reports/windows-test-id-fix.md
-!reports/windows-test-id-fix-results.txt
-
-!reports/phase5-verification.md
-!reports/phase5-test-results.txt
-
-!reports/phase6-verification.md
-!reports/phase6-test-results.txt
-!reports/phase6-benchmark-linux.json
-!reports/phase6-stability-linux.json
-
 # Large generated outputs
 /outputs/
 /output/
@@ -78,12 +55,11 @@ reports/*
 alarms/
 .ruff_cache/
 
-# Measurement reports kept in git (data/ and the trained models stay out)
-!reports/test-results.txt
-!reports/crypto-benchmark.json
+# WegenerNet base-data downloads (~14 GB per year)
+/WN_L2_BD_v8_UTM_TF1_UTC_*/
 
-# pipeline5 (5-min Layer 3): its small reports are kept; models, tails and caches stay in data/
-!reports/pipeline5/
-!reports/pipeline5/*.csv
-!reports/layer4-thresholds.csv
-!reports/layer4-thresholds.json
+# The 155 monitored stations, read by the dashboard map (small, no data needed)
+!config/stations.csv
+
+# Measured results are all kept in git, CSV tables included (models and caches stay in data/)
+!reports/**/*.csv

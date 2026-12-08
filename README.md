@@ -11,23 +11,38 @@ CPU with public data and a software trust anchor.
 
 ```
 station ──signed record──▶ L1 provenance ──verdict──▶ L2 processing ──5-min windows──▶ L3 detector ──p-values, alerts──▶ L4 trust & response
-          (Ed25519, MQTT/TLS)  core/provenance          core/processing/stations.py     core/layer3.py + pipeline5/   core/response + dashboard
+          (Ed25519, MQTT/TLS)  core/provenance          core/processing/stations.py     core/detection              core/response + dashboard
                                      └───────────────────────── every verdict, including rejections ──────────────────────▲
 ```
 
 | Layer | What it does | Code | Documentation |
 |---|---|---|---|
-| 1. Provenance | Ed25519 signature, sequence number and hash chain per station; mutual-TLS MQTT; key registry with rotation and revocation | `core/provenance/`, `adapters/` | [layer1-2.md](docs/layer1-2.md), [phase2-security.md](docs/phase2-security.md), [phase3-security.md](docs/phase3-security.md) |
-| 2. Signal processing | Unit and physical validation, 5-minute alignment, temporal and spatial features per station | `core/processing/` | [layer1-2.md](docs/layer1-2.md), [phase4-processing.md](docs/phase4-processing.md), [contracts.md](docs/contracts.md) |
-| 3. Detection | 47 causal features (kriging against neighbours, disc scan, climatology, T–RH physics), one supervised model per variable, empirical p-values, network check against independent GeoSphere Austria stations, rule frozen before the test | `pipeline5/`, `core/layer3.py` | [PIPELINE5.md](docs/PIPELINE5.md), [notebooks/](notebooks/) |
-| 4. Trust & response | Trusted / suspicious / quarantined state, imputation from trusted neighbours, hash-chained audit log, analyst dashboard | `core/response/`, `dashboard/` | [layer4.md](docs/layer4.md), [layer4-thresholds.md](docs/layer4-thresholds.md) |
+| 1. Provenance | Ed25519 signature, sequence number and hash chain per station; mutual-TLS MQTT; key registry with rotation and revocation | `core/provenance/`, `adapters/` | [layer1-2-provenance-processing.md](docs/layer1-2-provenance-processing.md), [layer1-signing-protocol.md](docs/layer1-signing-protocol.md), [layer1-verification.md](docs/layer1-verification.md) |
+| 2. Signal processing | Unit and physical validation, 5-minute alignment, temporal and spatial features per station | `core/processing/` | [layer1-2-provenance-processing.md](docs/layer1-2-provenance-processing.md), [layer2-signal-processing.md](docs/layer2-signal-processing.md), [contracts.md](docs/contracts.md) |
+| 3. Detection | 47 causal features (kriging against neighbours, disc scan, climatology, T–RH physics), one supervised model per variable, empirical p-values, network check against independent GeoSphere Austria stations, rule frozen before the test | `core/detection/` | [layer3-detection.md](docs/layer3-detection.md), [notebooks/](notebooks/) |
+| 4. Trust & response | Trusted / suspicious / quarantined state, imputation from trusted neighbours, hash-chained audit log, analyst dashboard | `core/response/`, `dashboard/` | [layer4-response.md](docs/layer4-response.md), [layer4-thresholds.md](docs/layer4-thresholds.md) |
 
 ## Headline results
 
-Trained on 2022, rule chosen on 2023, tested once on 2024 with attacks of 17 families (sizes and seeds
-not used in development).
+Trained on 2022, rule chosen on 2023, tested once on 2024 with 437 attacks of 17 families (sizes and
+seeds not used in development).
 
-⟨TBD⟩
+| 2024 test | Value |
+|---|---|
+| Attacks with at least one alert while they run | 85 % |
+| Median delay from attack start to first alert | 5 min |
+| Point F1 / precision / recall, all families | 0.513 / 0.763 / 0.386 |
+| Point F1 by variable: T / RH / rain | 0.48 / 0.52 / 0.92 |
+| False alarm episodes per station-variable-day (budget 0.05) | 0.034 (RH 0.066, over budget) |
+| Network-wide bias found by the GeoSphere check (points) | 33 %, against 3 % without it |
+| Attacked stations quarantined by Layer 4 while the attack runs | 63 %, median 92 min; 0.05 false quarantines per station-month |
+| Live scoring of all 155 stations, one 5-minute tick | 1.1 s, 1.3 GB peak memory |
+| Layer 1: forged, replayed, reordered, deleted or unknown records | all detected (rejected or flagged as a gap); 104 bytes per signed record |
+
+Point recall counts every changed 5-minute value, so a 24-hour attack found after 2 hours already loses
+8 %. What is missed: small offsets (±0.75 °C or %), rain changes in light rain, slow drifts in their
+first hours, and network-wide biases of 1 °C or less. Full results:
+[layer3-detection.md § 10](docs/layer3-detection.md#10-results), [layer4-thresholds.md](docs/layer4-thresholds.md).
 
 ## Quick start
 
@@ -40,7 +55,7 @@ python -m pip install --require-hashes -r requirements.txt
 python -m pip install -r requirements-detector.txt -r requirements-dashboard.txt -r requirements-wegenernet.txt
 python -m pip install -e . --no-deps
 
-python -m pytest -q tests core/tests                      # no data needed
+python -m pytest -q tests                      # no data needed
 python -m scripts.demo_attacks                            # Layer 1 under attack, no data needed
 ```
 
@@ -49,10 +64,10 @@ With the data in `data/` ([jury guide § 4](docs/jury-guide.md#4-get-the-data)):
 ```bash
 python scripts/fetch_geosphere.py                         # GeoSphere reference stations
 python -c "from adapters.wegenernet import extract; extract()"   # the 155 stations (about 5 min)
-python -m pipeline5.stages all                            # train, calibrate, select, freeze, test 2024 (⟨TBD⟩)
+python -m core.detection.stages all                            # train, calibrate, select, freeze, test 2024 (about 2 h 20 min)
 python -m scripts.try_detector --family drift --amplitude 3 --minutes 1440   # attack it yourself
-python -m scripts.demo_layer4                             # the four layers on 12 h of real data, three attacks
-python -m dashboard.app --db local/layer4-demo.sqlite3    # http://127.0.0.1:8000
+python -m scripts.demo_end_to_end                             # the four layers on 12 h of real data, three attacks (about 5 min)
+python -m dashboard.app --db local/demo-audit-log.sqlite3    # http://127.0.0.1:8000
 ```
 
 ## Data
@@ -67,18 +82,17 @@ python -m dashboard.app --db local/layer4-demo.sqlite3    # http://127.0.0.1:800
 
 | Path | Content |
 |---|---|
-| `core/` | The four layers at run time, their contracts and the Layer 3–4 tests |
-| `pipeline5/` | The Layer 3 detector: cached stages from reference to test, live scorer |
-| `notebooks/` | Executed notebooks: data exploration, station EDA, training and evaluation |
-| `adapters/` | The 5-minute data as a station cache and as signed Layer 1 records; MQTT transport |
-| `attacks/` | Layer 1 record attacks (Layer 3 attacks are in `pipeline5/attacks.py`) |
-| `eval/` | Layer 4 thresholds, cost and overhead measurements |
-| `dashboard/` | Layer 4 analyst dashboard (FastAPI, server-rendered HTML) |
-| `scripts/` | Command-line tools and demonstrations |
-| `config/` | Data, detector, processing and transport settings |
-| `docs/` | Report, guides and design documents; [project-structure.md](docs/project-structure.md) describes every folder |
-| `reports/` | Measurement outputs; [reports/README.md](reports/README.md) lists them |
-| `tests/` | Layer 1–2, station path and detector tests |
+| `core/` | The four layers, one package each: `provenance/` (1), `processing/` (2), `detection/` (3), `response/` (4), and their contracts |
+| `dashboard/` | Layer 4 analyst dashboard (FastAPI, server-rendered HTML, map) |
+| `adapters/` | The 5-minute data as a station cache and as signed Layer 1 records; MQTT transport; replay |
+| `attacks/` | Attacks on Layer 1 (the attacks the detector learns from are in `core/detection/attacks.py`) |
+| `evaluation/` | Layer 4 thresholds, cost and overhead measurements |
+| `scripts/` | Command-line tools: demos, training helpers, sensors and MQTT programs |
+| `tests/` | The whole test suite (`python -m pytest`) |
+| `notebooks/` | Executed notebooks: raw data quality, station EDA, detector training and results |
+| `config/` | Data, detector and station settings |
+| `docs/` | Guides and design documents; [project-structure.md](docs/project-structure.md) describes every folder |
+| `reports/` | Every measured result; [reports/README.md](reports/README.md) lists them |
 
-More: [threat model](docs/threat-model.md), [attack catalogue](docs/attack_catalogue.md),
+More: [threat model](docs/threat-model.md), [attack catalogue](docs/attack-catalogue.md),
 [requirement status](docs/requirements.md), [architecture decisions](docs/architecture-decisions.md).

@@ -1,0 +1,46 @@
+{
+  "episode": "validation-03",
+  "pushed_snapshots": 556,
+  "compared_snapshots": 255,
+  "max_abs_feature_difference": 7.62939453125e-06,
+  "largest_differences_by_feature": {
+    "z_noise": 7.62939453125e-06,
+    "s_temporal": 1.0728836059570312e-06,
+    "gain": 5.3525127441389486e-08,
+    "std_1h": 7.46011252772405e-09,
+    "krig_6h": 1.7002078139543835e-18
+  },
+  "alerts_identical": true,
+  "identical_alert_snapshots": 255,
+  "latency_ms_p50": 1062.9191920015728,
+  "latency_ms_p95": 1099.5672733995889,
+  "latency_ms_max": 1136.4281970018055,
+  "buffer_snapshots": 300,
+  "tails_kept_fraction": 0.01,
+  "tails_mib_in_memory": 5.48,
+  "layer4_example": {
+    "station": "grid_y128_x038",
+    "variable": "temperature_c",
+    "interval_start_utc": "2023-02-13 02:20:00",
+    "p_value": 0.00015844899199122302,
+    "alert": true,
+    "policy": {
+      "model": "extra_trees",
+      "mode": "seasonal",
+      "confirmation": "direct",
+      "alpha": 0.0003,
+      "unsup_alpha": null,
+      "network_threshold": 5.5
+    },
+    "network_score": 1.475587592287252,
+    "strongest_family": "spatial",
+    "top_evidence": {
+      "scan": 6.715275287628174,
+      "z_krig": 2.8255069255828857,
+      "z_ar": 2.333547830581665,
+      "z_d1": 1.9305555820465088,
+      "z_noise": 1.8660894632339478
+    },
+    "provenance_status": "not_checked"
+  }
+}

@@ -1,7 +1,7 @@
 """5-minute WegenerNet BD readings as station records: the input of Layer 1.
 
 Every station selected by the extraction (config/data.yaml, data/cache_bd/selection.parquet: 155 grid
-pixels 1.5 km apart) acts as one sensor, with the id pipeline5 uses (``grid_y008_x023``). Each
+pixels 1.5 km apart) acts as one sensor, with the id the detector uses (``grid_y008_x023``). Each
 5-minute interval gives three readings per station: ``T_z300m`` (K), ``RH`` (%) and ``Precip`` (mm),
 in source units and with the exact float32 value of the daily NetCDF file. The evidence of a reading
 names the file (SHA-256), its row and the grid cell, and carries the pixel's QGrid value (0-2,
@@ -10,7 +10,7 @@ names the file (SHA-256), its row and the grid cell, and carries the pixel's QGr
 Timestamps are interval ends, as in WegenerNet: the file of day D holds the intervals ending at
 D 00:00 ... D 23:55. A missing day, or an interval whose time stamps are corrupt (one archive file,
 2023-03-11), gives an empty snapshot, so the time axis stays regular. This is the convention of the
-cache pipeline5 is trained on (adapters/wegenernet.py).
+cache the detector is trained on (adapters/wegenernet.py).
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ STEP = timedelta(minutes=5)
 
 
 def quantities(cfg=None):
-    """``{source quantity: (unit, QGrid field, pipeline5 variable)}`` in pipeline5's variable order."""
+    """``{source quantity: (unit, QGrid field, detector variable)}`` in the detector's variable order."""
     cfg = cfg or config(DATA_CONFIG)
     return {s["source"]: (s["source_units"], s["quality"], name) for name, s in cfg["variables"].items()}
 
@@ -55,7 +55,7 @@ def locations(sites):
 
 
 def nearest(sites, k=6):
-    """``{site_id: [the k nearest other stations, closest first]}``: pipeline5's neighbour rule."""
+    """``{site_id: [the k nearest other stations, closest first]}``: the detector's neighbour rule."""
     from scipy.spatial.distance import cdist
     xy = sites[["easting_m", "northing_m"]].to_numpy(dtype=float)
     dist = cdist(xy, xy)

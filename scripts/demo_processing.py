@@ -1,4 +1,4 @@
-"""Deterministic synthetic Phase 4 demonstration with real Ed25519 verification."""
+"""Deterministic synthetic Layer 2 demonstration with real Ed25519 verification."""
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
@@ -46,7 +46,7 @@ def main():
                                                        references=(reference,))
         assert len(result.window.readings) == 48
         assert all(p.ready_for_analysis for p in result.window.readings)
-        print('PHASE 4 DEMO PASS — synthetic inputs; real signatures; 48 normalized readings')
+        print('LAYER 2 DEMO PASS — synthetic inputs; real signatures; 48 normalized readings')
         print(result.window.model_dump_json(indent=2))
     return 0
 

@@ -3,13 +3,13 @@ source_glob: data/raw/WN_L2_BD_v8_2025_1_UTM_TF1_UTC_20*/*.nc
 cache: data/cache_bd
 stride: 15            # 1.5 km, ~ real station spacing
 margin: 8
-min_clean_share: 0.5  # drop persistent QGrid patches (decided in 01_explore_bd)
+min_clean_share: 0.5  # drop persistent QGrid patches (decided in 01_raw_data_quality)
 interval_minutes: 5
 variables:
   temperature_c:        {source: T_z300m, quality: QGrid_T,      source_units: K,  units: degC}
   relative_humidity_pct: {source: RH,     quality: QGrid_RH,     source_units: "%", units: percent}
   precip_mm_5min:       {source: Precip,  quality: QGrid_Precip, source_units: mm, units: mm/5min}
-split:                  # the years as pipeline5 uses them; stations are selected on train only
+split:                  # the years as the detector uses them; stations are selected on train only
   train:       ["2022-01-01", "2023-01-01"]
-  development: ["2023-01-01", "2024-01-01"]   # calibration and validation blocks (config/pipeline5.yaml)
+  development: ["2023-01-01", "2024-01-01"]   # calibration and validation blocks (config/detection.yaml)
   test:        ["2024-01-01", "2025-01-01"]
