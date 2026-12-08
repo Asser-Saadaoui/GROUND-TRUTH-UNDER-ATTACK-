@@ -1,39 +1,43 @@
-# Jury guide: testing the model
+# Jury guide
 
-This guide shows how to install the project, check it, reproduce the detector's results, plant your own
-attack, and run the whole system with its dashboard. It also explains every output.
+How to install the system, check it, train and test the detector, attack it with your own data, and run
+the four layers with the dashboard. The last part explains every output.
 
-## What the model does
+## What the system does
 
-The **Layer 3 detector** looks for false data injected into weather measurements: someone changing the
-values a sensor reports, even when the message is correctly signed (a compromised or physically spoofed
-sensor). It works on the WegenerNet network (Feldbach region, Austria), using half-hourly gridded data
-for **162 sites** and **3 variables**: air temperature (°C), relative humidity (%) and precipitation
-(mm per 30 min).
+Track 2 (false-data injection), in-situ sensing segment. The data are the 5-minute WegenerNet grids of
+the Feldbach region (Austria), sampled every 1.5 km into **155 stations** with **3 variables**: air
+temperature (°C), relative humidity (%) and precipitation (mm per 5 min).
 
-Every 30 minutes, for every site and variable, it returns:
+| Layer | Question it answers | Code |
+|---|---|---|
+| 1. Provenance | Did this reading come, unchanged and in order, from the station that signed it? | `core/provenance/` |
+| 2. Processing | Is it physically valid, and how does it compare with its own past and its neighbours? | `core/processing/stations.py` |
+| 3. Detection | Is a correctly signed reading plausible, given the weather at every other station? | `core/detection/` |
+| 4. Response | Which stations can be trusted, and which values may be released? | `core/response/`, `dashboard/` |
 
-- a **p-value**: how unusual the reading is compared with clean data. Small means unusual; it is *not* the
+A signature proves who sent a reading, not that it is true: a tampered sensor signs false values with a
+valid key. Layer 3 is there for that case. Every 5 minutes it returns, per station and variable:
+
+- a **p-value**: the share of nominal scores at least as extreme. Small means unusual; it is not the
   probability of an attack;
-- an **alert**: yes or no, from a per-variable threshold chosen on 2023 validation data and then frozen.
+- an **alert**: yes or no, from a rule per variable chosen on 2023 data and frozen before the 2024 test.
 
-Internally it computes 37 features per reading using only past values (the change since the last
-reading, the gap to a forecast, to the seasonal pattern and to neighbouring sites, physical-range rules,
-…) and scores them with one Extra Trees model per variable. The detector is described in full in
-[core/docs/README.md](../core/docs/README.md).
+It computes 47 causal features per reading (past values only: the station against its neighbours by
+kriging, a scan for clustered shifts, climatology, the physical link between T and RH) and scores them
+with one model per variable. A network check compares the whole network with five independent GeoSphere
+Austria stations, which catches a shift applied to every station at once. Design and results:
+[layer3-detection.md](layer3-detection.md).
 
-Around it, **Layer 1** proves each reading's origin with Ed25519 signatures, and **Layer 4** combines the
-Layer 1 verdict with the detector's alerts into a trust state per sensor, decides which values may be
-released, and keeps a tamper-evident audit log ([docs/layer4.md](layer4.md)).
-
-## Requirements
+## What you need
 
 | | Tested with |
 |---|---|
-| OS | Linux (Ubuntu); the code also has Windows instructions in `docs/windows-*.md` |
-| Python | 3.14.4 and 3.13 (clean install re-checked on 3.13) |
-| CPU / RAM | 8 cores, 14 GB RAM. Training peaks at 3.5 GB, evaluation under 1 GB; no GPU, no cloud service |
-| Disk | about 20 GB with the data (9.3 GB of NetCDF files plus the zips) |
+| OS | Linux. Layers 1–2 also have Windows instructions (`docs/windows-*.md`) |
+| Python | 3.14 |
+| CPU / RAM | 8-core laptop CPU (16 threads), 14 GB RAM. No GPU, no cloud service, no paid API |
+| Disk | 42 GB for the three years of 5-minute files, 4 GB for the station cache, models and replays |
+| Time | About 2 h 20 min to train, calibrate, select and test the detector once (8-core laptop CPU, 14 GB RAM); every stage is cached afterwards |
 
 ## 1. Install
 
@@ -43,252 +47,332 @@ From the repository root:
 python3 -m venv .venv
 source .venv/bin/activate                      # Windows: .venv\Scripts\activate
 python -m pip install --require-hashes -r requirements.txt
-python -m pip install -r requirements-detector.txt
-python -m pip install -r requirements-dashboard.txt -r requirements-wegenernet.txt   # dashboard and full system
+python -m pip install -r requirements-detector.txt -r requirements-dashboard.txt -r requirements-wegenernet.txt
+python -m pip install -e . --no-deps           # lets the notebooks import the project
 ```
 
-## 2. Check that everything works (no data needed, about 20 s)
+## 2. Check that everything works (no data needed)
 
 ```bash
-python -m pytest -q tests core/tests
+python -m pytest -q tests
 ```
 
-Expected: **745 passed, 17 skipped**. The 17 skipped tests need a local Mosquitto broker
-(`--run-broker`). The detector's own 19 tests are in `core/tests/test_detector.py`; they check, among
-other things, that changing a future value never changes an earlier feature (no look-ahead) and that
-attack labels never reach the detector's inputs.
+Expected without the data: **513 passed, 22 skipped** (about 2 minutes). Each skipped test says why: 15 need a local
+Mosquitto broker (`--run-broker`), the others need the data or a trained detector (section 4 and 5). Once
+both exist the same command gives **520 passed, 15 skipped** (`reports/test-results.txt`). Among the tests:
 
-Then measure the detector's latency and memory (no data needed, about 20 s):
+- `tests/test_detection.py`: no feature uses a future value (changing a later value never changes an
+  earlier feature), and the live scorer gives the batch result exactly;
+- `tests/test_station_layers.py`: the station data sent through Layers 1 and 2 reach Layer 3 bit for bit;
+- `tests/test_response.py`, `tests/test_dashboard.py`: Layer 4 states, network alarms, restart,
+  audit chain and anchor, dashboard.
+
+## 3. Layer 1 under attack (no data needed, a few seconds)
 
 ```bash
-python -m eval.detector_overhead
+python -m scripts.demo_signing          # sign and verify readings with temporary keys
+python -m scripts.demo_attacks          # record attacks: tamper, replay, gap, reorder, chain break, false data
 ```
 
-It loads the shipped model and prints, among others, `live_tick.median_ms` (time to score one new
-30-minute step for all 486 streams) and `peak_rss_mb`. The output is saved to `reports/detector-overhead.json`.
+`demo_attacks` runs six record attacks and prints the verifier status of every record: a value changed
+after signing gives `bad_signature`, an unregistered key `unknown_sensor`, a resent record `replay`, a
+deleted or reordered record `gap`, a broken hash chain `chain_anomaly`. Its eight false-data experiments
+(bias, drift, spike, …) all come out `valid`: the values are wrong but correctly signed, which only
+Layer 3 can see. Transport over mutual-TLS MQTT and key rotation are in [layer1-2-provenance-processing.md](layer1-2-provenance-processing.md).
 
-## 3. Get the data
+## 4. Get the data
 
-Download the **WegenerNet Level 2 v8.0 (release 2025.1) half-hourly gridded data** for 2023 and 2024
-(`WN_L2_HHD_v8_2025_1_UTM_TF1_UTC_2023.zip` and `…_2024.zip`, about 4.7 GB each; free registration at
-<https://wegenernet.org/portal>; doi:10.25364/WEGC/WPS8.0-2025.1). Unzip them into `data/`:
+1. **WegenerNet Level 2 v8.0, release 2025.1, 5-minute grids (BD)** for 2022, 2023 and 2024: free
+   registration at <https://wegenernet.org/portal> (doi:10.25364/WEGC/WPS8.0-2025.1, CC BY 4.0). Unzip each
+   year into `data/raw/`:
+
+   ```
+   data/raw/WN_L2_BD_v8_2025_1_UTM_TF1_UTC_2022/WN_L2_BD_v8_UTM_TF1_UTC_2022-01-01.nc   (365 daily files)
+   data/raw/WN_L2_BD_v8_2025_1_UTM_TF1_UTC_2023/...
+   data/raw/WN_L2_BD_v8_2025_1_UTM_TF1_UTC_2024/...                                    (366 daily files)
+   ```
+
+2. **GeoSphere Austria TAWES stations**, 10-minute data, for the network check (open data, CC BY 4.0; only
+   station ids and dates are sent):
+
+   ```bash
+   python scripts/fetch_geosphere.py           # 36 monthly files -> data/external/geosphere/ (a few minutes)
+   ```
+
+3. **The 155 stations** (one pixel every 1.5 km whose quality flag is clean at least half of 2022):
+
+   ```bash
+   python -c "from adapters.wegenernet import extract; extract()"     # -> data/cache_bd/ (about 5 min)
+   ```
+
+## 5. Train, freeze and test the detector
 
 ```bash
-cd data
-unzip WN_L2_HHD_v8_2025_1_UTM_TF1_UTC_2023.zip -d WN_L2_HHD_v8_2025_1_UTM_TF1_UTC_2023
-unzip WN_L2_HHD_v8_2025_1_UTM_TF1_UTC_2024.zip -d WN_L2_HHD_v8_2025_1_UTM_TF1_UTC_2024
-cd ..
+python -m core.detection.stages all
 ```
 
-Each folder must contain 12 monthly files such as `WN_L2_HHD_v8_UTM_TF1_UTC_2023-01.nc`.
+The stages run in order and each is cached: it is skipped while its code, the data loader and
+`config/detection.yaml` are unchanged (`--force` reruns). One stage alone: `python -m core.detection.stages lofo`. Progress goes to the terminal and to
+`reports/detection/run_log.txt`.
 
-## 4. The trained model
-
-The trained detector is **included in the repository** in `artifacts/`:
-
-| File | Content |
-|---|---|
-| `feature_extractor.joblib` (+ `.json`) | Feature normalisation learned on clean Jan–Aug 2023, with its library versions |
-| `extra_trees.joblib` | The three Extra Trees models (one per variable, 120 trees each) |
-| `calibration.npz` | Clean Sep–Oct 2023 scores used to turn a score into a p-value |
-| `policy.json` | The frozen alert policy, its Nov–Dec 2023 results, and the SHA-256 of the three files above |
-
-`Detector()` checks those SHA-256 hashes and refuses to run if any file changed; the loader also refuses
-files saved with a different numpy or scikit-learn version (install `requirements-detector.txt`).
-
-Run the pipeline once to build the data cache, reuse the shipped model, and evaluate 2024
-(about 6 minutes: 2 min 20 s extraction, 4 min evaluation):
-
-```bash
-python -m core.detection.pipeline
-```
-
-It runs six stages and skips any stage whose output already exists, so with the shipped model only
-`extract` and `evaluate` run:
-
-| Stage | Data | What it does | Output |
-|---|---|---|---|
-| `extract` | NetCDF 2023–2024 | Validates units, time steps and grid; keeps every 15th cell (1.5 km spacing) with ≥ 95 % clean training data → 162 sites | `data/cache/` |
-| `features` | Jan–Aug 2023 | Learns the feature normalisation from clean data | `artifacts/feature_extractor.joblib` |
-| `train` | Jan–Aug 2023 + synthetic attacks | Fits one Extra Trees model per variable | `artifacts/extra_trees.joblib` |
-| `calibrate` | Sep–Oct 2023, clean | Stores the clean score distribution that turns scores into p-values | `artifacts/calibration.npz` |
-| `select` | Nov–Dec 2023 + attacks | Chooses the alert threshold per variable under a false-alarm budget, then freezes it | `artifacts/policy.json` |
-| `evaluate` | 2024 (never seen before) | Replays the year clean and with attacks from two seeds | `outputs/` |
-
-**To retrain from scratch** (about 13 more minutes, peak 3.5 GB RAM), add `--force`. This overwrites
-`artifacts/`; training is deterministic, so you get the same policy, calibration and results
-(`git checkout artifacts/` restores the shipped files). `--stage NAME` runs a single stage.
-
-## 5. Reproduce the 2024 results
-
-After `evaluate`, `outputs/RESULTS.md` summarises the run. The reference values are committed in
-`core/results/`. Training is deterministic: retraining from scratch on the machine above reproduced the
-same alert policy, the same calibration and every 2024 metric exactly:
-
-| Attack seed | Precision | Recall | F1 | False-alert episodes per stream-day (no attack) |
-|---|---:|---:|---:|---:|
-| 91000 | 57.1 % | 31.8 % | 0.408 | 0.0132 |
-| 191000 | 59.6 % | 35.3 % | 0.443 | 0.0132 |
-
-Attacks detected at least once (event recall, both seeds): freeze 100 %, invalid range 100 %,
-mimicry 89–100 %, noise 96 %, flatten 93–96 %, multivariate 89–96 %, bias 85–93 %, pattern 81–85 %,
-drift 78–93 %, patch 69–73 %, spike 31–50 %, rain scaling 15–26 %.
-
-Recall counts every attacked half-hour, so a long attack with one alert per three steps scores about 33 %
-even when it is detected. Three families (pattern, mimicry, multivariate) were never seen in training;
-the 2024 attacks also use amplitudes not used in training.
-
-To compare your run with the reference:
-
-```bash
-python -c "import json; a=json.load(open('outputs/metrics.json')); b=json.load(open('core/results/metrics_2024.json')); print(all(a[s]==b[s] for s in ('nominal','seed_91000','seed_191000')))"
-```
-
-## 6. Plant your own attack
-
-`scripts/try_detector.py` takes one 14-day window of 2024, injects the attack you describe, and scores
-both the attacked and the clean data (so any alert outside the attack is a false alarm). About 10 s.
-
-```bash
-python -m scripts.try_detector                                          # +3 °C bias for 12 h
-python -m scripts.try_detector --family drift --amplitude 4 --duration 48
-python -m scripts.try_detector --family freeze --variable relative_humidity_pct --site 40
-python -m scripts.try_detector --family rain_scale --variable precip_mm_30min --amplitude 3 --start 233
-python -m scripts.try_detector --csv local/try.csv                      # also save every scored point
-```
-
-| Option | Meaning | Default |
+| Stage | What it does | Time |
 |---|---|---|
-| `--family` | `bias`, `drift`, `spike`, `freeze`, `noise`, `flatten`, `rain_scale`, `invalid_range` | `bias` |
-| `--variable` | `temperature_c`, `relative_humidity_pct`, `precip_mm_30min` | `temperature_c` |
-| `--amplitude` | Size in the variable's unit (bias, drift, spike, invalid range), noise standard deviation, or rain factor | `3` |
-| `--site` | Site index 0–161 (`data/cache/selection.parquet` lists them) | `10` |
-| `--episode` | 14-day window of 2024, 0–26 | `5` (11–25 March) |
-| `--start`, `--duration` | Attack start and length in 30-minute steps; start ≥ 48 (the first 24 h are warm-up) | `120`, `24` |
+| `reference` | learns from 2022 only: neighbours, kriging covariance, climatology, scales; network check reference | 2.5 min |
+| `training_set` | attacks 2022 with 17 families and builds the training rows | 10.5 min |
+| `models` | unsupervised scores, Isolation Forest, Extra Trees and HistGradientBoosting per variable | 8 min |
+| `calibration` | nominal score tails of the 2023 calibration blocks (pooled, per season, and a score bank for rolling calibration) | 6.5 min |
+| `validation` | replays the 2023 validation blocks with and without attacks | 11 min |
+| `select` | picks per variable the model, calibration, confirmation and alpha with the best F1 under the false-alarm budget | 7.5 min |
+| `validation_report` | validation tables per variable and family | 2.5 min |
+| `lofo` | retrains without each attack family in turn (are unseen families still caught?) | 37.5 min |
+| `evasion` | attacks sized to stay under each station's own alert threshold | 20 min |
+| `freeze` | hashes the selection and every file it depends on into `reports/detection/frozen_manifest.json` | seconds |
+| `live` | checks that the 5-minute live scorer gives the batch result | 5.5 min |
+| `test` | 2024, once, with the frozen selection; refuses to run if a frozen file changed | 27.5 min |
 
-Example output (default command):
+Then:
+
+```bash
+python scripts/detector_live_memory.py         # live scorer memory and time per 5-minute tick
+python scripts/detector_metric_views.py        # the 2024 result under three ways of counting
+python -m pytest -q tests/test_detection.py
+```
+
+The results are in `reports/detection/` (listed in the output reference below) and in
+[layer3-detection.md § 10](layer3-detection.md#10-results). The notebooks in `notebooks/` show the data and every stage
+with figures; `notebooks/03_detector_training.ipynb` reads the cached stages and runs nothing long.
+
+## 6. Attack it yourself
+
+`scripts/try_detector.py` takes one 14-day episode of 2024, applies your attack, and scores the episode
+twice with the frozen detector: attacked and as recorded. About a minute per run.
+
+### 6.1 With the attack generator
+
+```bash
+python -m scripts.try_detector                                          # +2 °C for 6 h on one station
+python -m scripts.try_detector --family drift --amplitude 3 --minutes 1440
+python -m scripts.try_detector --family spike --amplitude 1.5
+python -m scripts.try_detector --family patch --radius-km 3 --amplitude 1.5   # every station within 3 km
+python -m scripts.try_detector --family network_bias --amplitude 1           # all 155 stations
+python -m scripts.try_detector --family stuck --variable RH --station grid_y113_x053
+python -m scripts.try_detector --family rain_scale --amplitude 4
+python -m scripts.try_detector --family realistic_replace --days-back 2      # replays real data of 2 days earlier
+```
+
+Families: `offset`, `drift`, `spike`, `noise`, `flatline`, `stuck`, `patch`, `gain`, `intermittent_offset`,
+`realistic_replace`, `cycle_shaped`, `network_bias`, `rain_scale`, `rain_suppress`, `rain_inject`,
+`invalid_range`, `multivariate` (T and RH together, consistent with their physical link). Options:
+`--variable T|RH|Precip`, `--amplitude` (°C or % for value attacks, a factor for `gain` and rain scaling,
+mm/h for `rain_inject`), `--station` (id or index), `--episode` (0–25; 5 = 11–25 March), `--start-hour`
+(after the 24-hour warm-up), `--minutes`. Station ids are listed in `data/cache_bd/selection.parquet`.
+
+Example output:
 
 ```
-Episode 5: 2024-03-11 00:30 -> 2024-03-25 00:00 UTC, 162 sites, 3 variables
-Attack: bias 3 degC on temperature_c at site grid_y008_x158 (index 10), steps 120-144 = 2024-03-13 12:30 -> 2024-03-14 00:00 UTC
-Points actually changed by the attack: 24 of 24
+Episode test-05: 2024-03-11 00:00 -> 2024-03-25 00:00 UTC, 155 stations, 3 variables
+Attack: offset +2 degC on T at grid_y083_x113, 2024-03-13 12:00 -> 2024-03-13 18:00 UTC (360 min, 72 steps)
+Values actually changed: 72 of 72
 
-Attacked stream (this site, this variable):
-  alerts during the attack : 22 of 24 steps (92 %)
-  detected                 : YES, first alert after 0 min (step 120)
-  lowest p-value in window : 2.40e-06 (alert when p <= 0.003, rule 'direct')
+Attacked stream (T):
+  alerted points during the attack : 72 of 72 changed (100%)
+  detected                         : YES, first alert 0 min after the first changed value
+  lowest p-value                   : 9.8e-07 (alert when p <= 0.0003; extra_trees, seasonal calibration, direct)
+  network check                    : no alarm (largest score 0.8, threshold 5.5)
+  evidence at the first alert      : temporal 1.7, spatial 2.7, physics 2.0 (unsupervised family scores; 1 = nominal 99.9th percentile)
 
 Everywhere else (false alarms):
-  with the attack present  : 31 alerts on 303240 scored points
-  same episode, no attack  : 31 alerts on 303264 scored points
+  attacked replay, unchanged points : 804 alerts on 1,740,888 scored points
+  recorded replay (no attack)       : 804 alerts on 1,740,960 scored points
 ```
 
-Different families behave differently. The default bias is caught at its first half-hour; a 4 °C drift over
-24 h (`--family drift --amplitude 4 --duration 48`) is caught only after 14 h, when the ramp has grown
-large, with alerts on 16 of 48 steps. That is why recall is lower for slow attacks.
+### 6.2 With your own values (a held-out attack)
 
-The last two lines show the false-alarm level: 31 alerts in 14 days across 162 sites × 3 variables
-(about 0.01 % of points), unchanged by the attack. If an attack changes nothing (for example, scaling rain
-during a dry spell), the script says so and suggests another window.
-
-## 7. Run the whole system (Layers 1 → 4) and the dashboard
+Any attack that can be written as values works: export a window of recorded values, change them however
+you like, and score the result.
 
 ```bash
-python -m scripts.demo_layer4                                    # about 5 s
-python -m dashboard.app --db local/layer4-demo.sqlite3           # open http://127.0.0.1:8000
+python -m scripts.try_detector --export local/window.csv --station grid_y083_x113 --start-hour 60 --minutes 360
+# edit local/window.csv (columns time, site_id, variable, value)
+python -m scripts.try_detector --replace-csv local/window.csv
 ```
 
-The demo signs and verifies two days of readings for a 3 × 3 grid of sensors with the real Layer 1 code,
-including a +3 K bias on one sensor (valid signatures), three forged messages on another and one replayed
-message on a third. **Its Layer 3 input is a synthetic stand-in** (labelled as such on the dashboard), so
-it shows Layer 4's behaviour rather than the detector's accuracy. On the dashboard you can see the biased
-sensor go suspicious, then quarantined, then recover; the forged sensor wait in quarantine for an analyst
-release; and the replay flagged without quarantine. The dashboard pages are described in
-[docs/layer4.md](layer4.md#dashboard).
+The file has one row per value: `time` (the 5-minute interval end, UTC, as in the Layer 3 output),
+`site_id`, `variable` (`T`, `RH` or `Precip`) and `value` (°C, %, mm per 5 min). Rows may cover several
+stations and variables; rows you leave unchanged, or whose value is empty, keep the recorded value. All
+times must fall in one 2024 episode and after its first 24 hours. The same file runs through all four
+layers with `scripts/demo_end_to_end.py --replace-csv` (section 7).
+
+## 7. The four layers end to end, and the dashboard
+
+```bash
+python -m scripts.demo_end_to_end                                    # 12 h of 2024-03-05, about 5 min
+python -m dashboard.app --db local/demo-audit-log.sqlite3           # open http://127.0.0.1:8000
+```
+
+Every reading of the 155 stations is signed at its station and checked by the real verifier (Layer 1,
+public offline test keys), validated and aligned (Layer 2), scored by the frozen detector (Layer 3) and
+turned into a trust decision with a hash-chained audit log (Layer 4). Three attacks run meanwhile:
+
+| Station | Attack | Who catches it |
+|---|---|---|
+| `grid_y083_x113` | +2 K on temperature for 6 hours, added before signing (valid signatures) | Layer 3, then Layer 4 quarantines the station |
+| `grid_y113_x053` | three readings altered in transit | Layer 1 (bad signature) |
+| `grid_y038_x158` | one authentic old record sent again | Layer 1 (replay) |
+
+What to expect (`local/demo-audit-log.sqlite3`, 22,635 audit entries, chain and anchor verified):
+
+- `grid_y083_x113`: Layer 3 alerts on 61 of the 72 attacked intervals and nowhere else in the network.
+  The station turns suspicious at 03:00 (60 min into the attack) and is quarantined at 04:20 (140 min);
+  from then on its values are imputed from 6 trusted neighbours. Anomaly quarantine ends on its own once
+  its alerts leave the 24-hour window.
+- `grid_y113_x053`: the three forged readings fail their signature at 05:00–05:05. Three failures within
+  2 hours quarantine the station; only an analyst can release it (`/release`).
+- `grid_y038_x158`: the replayed record is rejected as `replay`. One failure flags the station but does
+  not quarantine it.
+- The other 152 stations stay trusted for the 12 hours.
+
+The overview shows 153 of 155 stations trusted, the alert and failure counts, and the timeline; the
+station pages show raw against released values, the alert counts against their thresholds, and Layer 3's
+evidence for each alert.
+
+Your own attack instead of these three (the file format of section 6.2):
+
+```bash
+python -m scripts.demo_end_to_end --replace-csv local/window.csv
+```
+
+Your values replace the recorded ones at the station, before signing, as a compromised sensor would send
+them. The demo starts at 00:00 of the first day in the file and runs until 2 hours after its last row.
+The dashboard pages are described in [layer4-response.md](layer4-response.md#dashboard).
+
+## 8. Layer 4 thresholds
+
+```bash
+python -m evaluation.layer4_thresholds         # needs the test stage; about 8 min
+```
+
+Measures how many Layer 3 alerts, over which window, should make a station suspicious or quarantined,
+on the 2023 validation replays, then applies the chosen rule once to 2024. Method and result:
+[layer4-thresholds.md](layer4-thresholds.md).
 
 ## Output reference
 
-### The detector in Python
+### Layer 3 in Python
 
 ```python
-from core.detection.model import Detector
-from core.detection.data import load_partition, episodes
+from core.detection.detector import Detector, Snapshot
 
-detector = Detector()                                    # loads and verifies artifacts/
-_, episode = next(episodes(load_partition("test")))      # 14 days of 2024: values [672 steps, 162 sites, 3 variables]
-p, alerts = detector(episode)
+detector = Detector.from_disk()            # frozen selection, models and calibration tails
+snapshot = Snapshot(site_ids, quantities)  # one 5-minute interval of Layer 2 output
+snapshot.start(end)                        # interval end, aware UTC datetime
+snapshot.add_window(window)                # one FeatureWindow per station (StationEngine.process)
+rows = detector.push(snapshot)             # pandas DataFrame, empty during the first 24 hours
 ```
 
-| Output | Shape | Meaning |
-|---|---|---|
-| `p` | `[time, site, variable]`, float32 | Calibrated p-value: share of clean Sep–Oct 2023 scores at least as high, `(1 + #clean ≥ score) / (n + 1)`. `NaN` where the point cannot be scored (first 48 steps of an episode, missing or flagged data, incomplete history) |
-| `alerts` | same, bool | `True` when `p ≤ alpha` for that variable, with the confirmation rule applied |
+| Column | Meaning |
+|---|---|
+| `time` | Interval end (UTC), the timestamp of the readings |
+| `site_id` | Station, `grid_yYYY_xXXX` (row and column of its 100 m pixel); the same id in all four layers |
+| `variable` | `temperature_c`, `relative_humidity_pct` or `precip_mm_5min` |
+| `p_value` | Empirical p-value of the selected score against nominal scores, `(1 + #nominal ≥ score) / (n + 1)`. Missing when the reading cannot be scored (missing, rejected by Layer 1, flagged, or its history incomplete) |
+| `alert` | `True` when the frozen rule fires for this reading: the station detector or the network check. Layer 4 never releases an alerted value raw |
+| `station_alert` | The station detector alone (p-value and confirmation rule): evidence against this station, which Layer 4 counts |
+| `network_alarm` | The network check fired for this variable: the whole network disagrees with the GeoSphere stations. It sets `alert` on every station; Layer 4 withholds the variable network-wide but blames no station |
 
-The frozen alert policy (`artifacts/policy.json`):
+`detector.explanations()` gives, for every alert of the last interval, the evidence: the rule that
+fired, the network score, the strongest of the three unsupervised families (temporal, spatial, physics)
+and the five largest evidence features. A network-check alarm gives one extra entry per variable with
+`station: None`, the network score and its threshold. The demo writes them to the audit log
+(`layer3_alert`, `layer3_network_alarm`).
 
-| Variable | alpha | Confirmation |
-|---|---:|---|
-| temperature | 0.003 | direct: alert on the point itself |
-| humidity | 0.001 | two of three: the point and one of the two previous points |
-| precipitation | 0.0003 | direct |
+The frozen rule (`reports/detection/selection.json`):
 
-The order of variables is always temperature, humidity, precipitation. Times are UTC interval ends
-(`episode.times`); `episode.sites` lists site IDs (`grid_yYYY_xXXX`) and coordinates.
+| Variable | Model | Calibration | Confirmation | α | Network check threshold | Validation 2023: F1 (precision / recall) | False episodes per stream-day |
+|---|---|---|---|---:|---:|---|---:|
+| T | Extra Trees | seasonal | direct | 3·10⁻⁴ | 5.5 | 0.363 (0.787 / 0.236) | 0.050 |
+| RH | HistGradientBoosting | rolling | direct | 3·10⁻⁴ | 5.0 | 0.637 (0.791 / 0.533) | 0.051 |
+| Precip | HistGradientBoosting | seasonal | hybrid | 10⁻⁵ | none | 0.942 (0.963 / 0.923) | 0.002 |
 
-### Files written by `evaluate` (`outputs/`)
+Calibration: the nominal scores the p-value is computed against (seasonal = the 2023 calibration blocks of
+the same season; rolling = the nominal scores of the 28 days before, recalibrated every two weeks). Confirmation: direct = alert when
+p ≤ α; hybrid = at once when p ≤ α/10, otherwise when p ≤ α at this step and at a recent one. The RH
+false-episode rate, 0.051, is just above the 0.05 budget: the station detector stays at 0.039, and the
+network check adds 0.012 on the validation blocks (its threshold was set on all of 2023, where it gives
+0.006 false alarms per day). Details: [layer3-detection.md](layer3-detection.md).
+
+### Files in `reports/detection/`
 
 | File | Content |
 |---|---|
-| `RESULTS.md` | Frozen policy, development results (Nov–Dec 2023) and the 2024 table |
-| `metrics.json` | Counts and metrics for `nominal` (clean 2024), `seed_91000` and `seed_191000`, plus timing under `resources` |
-| `variables.csv` | The same metrics per suite and variable |
-| `families.csv` | Per suite and attack family: `events`, `event_recall` (share of attacks with at least one alert), `point_recall` (share of attacked points alerted) |
-| `threshold_search.csv` | Written by `select`: every alpha and confirmation rule tried on Nov–Dec 2023 and whether it met the budget |
+| `selection.json` | The frozen rule per variable, its validation result, the baselines and the network check |
+| `frozen_manifest.json` | SHA-256 of the selection and of every file it depends on; the test stage refuses to run if one changed |
+| `validation_leaderboard.csv` | Every candidate rule tried on 2023 validation, with its F1, precision, recall and false-alarm rate |
+| `validation_by_variable.csv`, `validation_by_family.csv`, `validation_events.csv` | 2023 validation: per variable, per attack family, per attack |
+| `test_by_variable.csv`, `test_by_family.csv`, `test_events.csv` | The same for 2024 |
+| `test_metric_views.csv` | 2024 counted per point, per event and per alarm |
+| `lofo.csv` | Recall per family when that family is left out of training |
+| `evasion.csv` | Detection of attacks sized to stay under the station's threshold |
+| `live_report.json`, `live_memory.json`, `test_resources.json` | Live scorer agreement with batch, time per tick, memory |
+| `network_thresholds.csv` | Network check: false alarms per day for each threshold on 2023 |
+| `reference_report.json`, `models_report.json`, `training_set.json`, `calibration_counts.json` | What each stage learned or counted |
+| `run_log.txt` | Every stage run with its timing |
 
-Metric definitions (`core/detection/metrics.py`). A point is one (time, site, variable); the first 48 steps
-of each episode are excluded:
+### Metrics
+
+A point is one station, one variable, one 5-minute step. The first 24 hours of each 14-day episode are
+warm-up and not scored.
 
 | Metric | Definition |
 |---|---|
-| `precision` | `tp / (tp + fp)` |
-| `recall_end_to_end` | `tp / positive`: attacked points that were alerted, unscored ones counting as missed |
-| `recall_conditional` | `tp / (tp + fn_scored)`: the same among scored points only |
-| `f1` | Harmonic mean of precision and end-to-end recall |
-| `false_positive_rate` | `fp / negative_scored` |
-| `false_episodes_per_stream_day` | Runs of consecutive false alerts (counted once) per 48 clean steps of one site-variable. Budget: ≤ 0.05 |
-| `coverage` | Scored points / eligible points (required ≥ 95 %) |
-| `injected_prevalence` | Share of eligible points changed by an attack |
+| precision | alerts on changed values / all alerts. Depends on how many attacks were injected, so it is not a deployment number |
+| recall | alerted changed values / all changed values; unscored ones count as missed |
+| F1 | harmonic mean of the two |
+| false episodes per stream-day | on the replay without attacks: runs of consecutive alerts on one station and variable, per day of that stream. Budget 0.05 (one per stream every 20 days) |
+| event detected | at least one changed value of the attack alerted during the attack |
+| delay | minutes from the attack start to its first alert |
 
-### `try_detector --csv`
+### `try_detector` output
 
-One row per scored point: `time`, `site_id`, `variable`, `observed` (value after the attack), `clean`
-(original value), `attacked` (whether the attack changed this point), `p_value`, `alert`.
+For each attacked variable: alerted points during the attack, whether and after how long it was detected,
+the lowest p-value against the rule's alpha, the network check, and the family scores at the first alert
+(1 = the 99.9th percentile of nominal data). Then the alerts outside the attack, with and without it.
+`--csv FILE` saves the attacked stations from 6 h before to 6 h after: `time, site_id, variable, nominal,
+observed, changed, p_value, alert`.
 
 ### Layer 4 decisions
 
-Per sensor and tick, a `TrustDecision`: `state` (trusted / suspicious / quarantined), `cause`
-(provenance or anomaly), `category` (`provenance_failure` or `authentic_but_suspicious`, reported
+Per station and 5-minute tick, a `TrustDecision`: `state` (trusted / suspicious / quarantined), `cause`
+(provenance or anomaly), `category` (`provenance_failure` and `authentic_but_suspicious` are reported
 separately, plus `nominal` and `unscored`), `actions` (flag, quarantine, impute, notify), alert counts, an
-`explanation` sentence, and per variable the Layer 1 status, raw value, p-value, alert and the value
-released downstream (`raw`, `imputed` from trusted neighbours, or `withheld`). See
-[docs/layer4.md](layer4.md) and [docs/layer4-thresholds.md](layer4-thresholds.md).
+`explanation`, and per variable the Layer 1 status, raw value, p-value, alert and the value released
+downstream (`raw`, `imputed` from trusted neighbours, or `withheld`). See [layer4-response.md](layer4-response.md).
 
 ## Limitations
 
-- **Gridded data, synthetic attacks.** Grid cells are interpolated, not independent sensors, and the
-  attacks come from the project's own generator (with unseen families and amplitudes in 2024).
-- **Weak families:** short spikes (31–50 % detected) and rain scaling (15–26 %). Scaling rain consistently
-  needs an independent reference such as reanalysis or satellite precipitation, which is not in the data.
-- **Station suite not graded yet.** The team's standard attack suite (`docs/evaluation-suite.md`) uses
-  5-minute station data; the detector must be trained on station data before it can be scored there.
-- **Layer 4 thresholds** come from a simulation based on these 2024 results (`docs/layer4-thresholds.md`).
+- **RH false alarms** are above budget on 2024: 0.066 false episodes per station-variable-day against
+  0.05 (T 0.034, rain 0.001). A third of it comes from the network check.
+- **Small attacks pass:** single-station offsets below about 0.5 °C or 4 % RH, spikes below 1 °C, rain
+  changes in light rain, and network-wide shifts of 1 °C or less ([layer3-detection.md § 10.6](layer3-detection.md)).
+- **Slow attacks are found late:** drift, flatline and replayed data need 1–5 hours (median).
+- **Families never seen in training** lose 0.14 point recall on average; rain detection depends most on
+  having seen the attack.
+- **Synthetic attacks:** every Layer 3 attack is generated and injected into real data. Section 6.2 lets
+  you test any other.
+- **2024 was explored** in the data exploration notebooks; no stage before `test` reads it.
+- **Layer 4** thresholds were measured on the same synthetic attacks; short attacks (spikes, most 1-hour
+  attacks) end before quarantine and only make the station suspicious.
+- **Trust anchor in software:** keys are files; there is no hardware security module.
 
 ## Troubleshooting
 
 | Message | Cause and fix |
 |---|---|
-| `No WegenerNet NetCDF source files found` | The folders are not in `data/` with the names in step 3 (`source_glob` in `config/detector.yaml`) |
-| `Extraction config changed; use --force to rebuild` | `config/detector.yaml` changed since the cache was built: `python -m core.detection.pipeline --stage extract --force` |
-| `Library versions differ from the saved extractor` | The model was saved with another numpy or scikit-learn: install `requirements-detector.txt` or retrain |
-| `Frozen artifact changed: …` | A file in `artifacts/` no longer matches `policy.json`: `git checkout artifacts/`, or retrain with `--force` |
-| `No such file … policy.json` | `artifacts/` is missing: `git checkout artifacts/`, or retrain with `--force` |
+| `FileNotFoundError: data/raw/WN_L2_BD_...` | The yearly folders are not in `data/raw/` under the names of section 4 (`source_glob` in `config/data.yaml`) |
+| `Extraction config changed; use force=True to rebuild` | `config/data.yaml` changed after the cache was built: `extract(force=True)` |
+| `Freeze first: the test runs only against a frozen selection.` | Run `python -m core.detection.stages all` (or the stages up to `freeze`) |
+| `Frozen files changed after selection: [...]` | A file the selection depends on changed after the freeze. Restore it, or rerun the stages from validation |
+| `no source file for ...` (demo) | The demo day is not in `data/raw/`; choose another `--day` |
+| `unknown station ...` | Station ids are `grid_yYYY_xXXX` and listed in `data/cache_bd/selection.parquet` |
+| `the attack must start after the 24-h warm-up ...` | `--start-hour` must be at least 24 and the attack must end inside the 14-day episode |
+| `The attack changed nothing here` | E.g. rain scaling in a dry spell, or RH already at 100 %: choose another start, station or episode |

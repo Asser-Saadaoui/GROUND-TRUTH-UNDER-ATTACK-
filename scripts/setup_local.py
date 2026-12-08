@@ -9,7 +9,7 @@ from core.provenance.keys import key_password, safe_sensor_id
 from core.provenance.pki import create_local_pki
 from core.provenance.state import SignerState
 from core.secure_files import new_private_directory, write_new_private
-from generate_keys import generate_sensor_bundle
+from scripts.generate_keys import generate_sensor_bundle
 
 
 def setup_local(output: Path, password: bytes, *, port: int = 8883,

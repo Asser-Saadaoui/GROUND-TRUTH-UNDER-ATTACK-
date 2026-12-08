@@ -1,0 +1,507 @@
+{
+  "chosen_rule": "2/36 | 18/288",
+  "policy": {
+    "short_window": 36,
+    "suspicious_alerts": 2,
+    "trusted_exit_alerts": 0,
+    "long_window": 288,
+    "quarantine_alerts": 18,
+    "quarantine_exit_alerts": 6,
+    "provenance_window": 24,
+    "provenance_quarantine_failures": 3,
+    "min_neighbors": 2,
+    "audit_nominal": true,
+    "dedup_memory": 200000
+  },
+  "selection": {
+    "data": "2023 validation replays (nominal and attacked), station detector of the selected detector rule (network alarms withhold network-wide and are not counted)",
+    "false_quarantine_budget_per_station_month": 0.1,
+    "false_suspicious_budget_per_station_month": 1.0,
+    "criterion": "largest mean share of attacked stations quarantined during the attack; ties within 0.01: fewest false quarantines, then fastest"
+  },
+  "validation": {
+    "rule": "2/36 | 18/288",
+    "short_window": 36,
+    "suspicious_alerts": 2,
+    "long_window": 288,
+    "quarantine_alerts": 18,
+    "quarantine_exit_alerts": 6,
+    "false_suspicious_per_station_month": 0.6472108226760832,
+    "false_quarantines_per_station_month": 0.06158379461729338,
+    "nominal_time_not_trusted": 0.006250795317172489,
+    "events": 200,
+    "events_quarantined_share": 0.668513888888889,
+    "events_suspicious_share": 0.8798611111111111,
+    "median_minutes_to_quarantine": 100.0,
+    "innocent_quarantines_per_station_month": 0.28890294646873593
+  },
+  "test_2024": {
+    "short_window": 36.0,
+    "suspicious_alerts": 2.0,
+    "long_window": 288.0,
+    "quarantine_alerts": 18.0,
+    "quarantine_exit_alerts": 6.0,
+    "false_suspicious_per_station_month": 0.6268765508684864,
+    "false_quarantines_per_station_month": 0.052288127505249096,
+    "nominal_time_not_trusted": 0.005851612373014358,
+    "events": 411.0,
+    "events_quarantined_share": 0.6260845584236807,
+    "events_suspicious_share": 0.8354500128956878,
+    "median_minutes_to_quarantine": 92.5,
+    "innocent_quarantines_per_station_month": 0.37056775192021096
+  },
+  "test_2024_by_family": [
+    {
+      "family": "cycle_shaped",
+      "events": 26,
+      "quarantined_share": 0.8076923076923077,
+      "suspicious_share": 0.8846153846153846,
+      "median_minutes_to_quarantine": 85.0
+    },
+    {
+      "family": "drift",
+      "events": 26,
+      "quarantined_share": 0.7692307692307693,
+      "suspicious_share": 0.9230769230769231,
+      "median_minutes_to_quarantine": 317.5
+    },
+    {
+      "family": "flatline",
+      "events": 26,
+      "quarantined_share": 0.5769230769230769,
+      "suspicious_share": 0.6538461538461539,
+      "median_minutes_to_quarantine": 145.0
+    },
+    {
+      "family": "gain",
+      "events": 26,
+      "quarantined_share": 0.8076923076923077,
+      "suspicious_share": 0.9615384615384616,
+      "median_minutes_to_quarantine": 85.0
+    },
+    {
+      "family": "intermittent_offset",
+      "events": 26,
+      "quarantined_share": 0.7692307692307693,
+      "suspicious_share": 0.8846153846153846,
+      "median_minutes_to_quarantine": 85.0
+    },
+    {
+      "family": "invalid_range",
+      "events": 26,
+      "quarantined_share": 0.7692307692307693,
+      "suspicious_share": 1.0,
+      "median_minutes_to_quarantine": 85.0
+    },
+    {
+      "family": "multi_offset",
+      "events": 26,
+      "quarantined_share": 0.5123366735435702,
+      "suspicious_share": 0.7449982807741429,
+      "median_minutes_to_quarantine": 115.0
+    },
+    {
+      "family": "multivariate",
+      "events": 26,
+      "quarantined_share": 0.6153846153846154,
+      "suspicious_share": 0.8461538461538461,
+      "median_minutes_to_quarantine": 85.0
+    },
+    {
+      "family": "noise",
+      "events": 26,
+      "quarantined_share": 0.7307692307692307,
+      "suspicious_share": 0.9615384615384616,
+      "median_minutes_to_quarantine": 95.0
+    },
+    {
+      "family": "offset",
+      "events": 24,
+      "quarantined_share": 0.6666666666666666,
+      "suspicious_share": 0.8333333333333334,
+      "median_minutes_to_quarantine": 85.0
+    },
+    {
+      "family": "rain_inject",
+      "events": 26,
+      "quarantined_share": 0.8461538461538461,
+      "suspicious_share": 1.0,
+      "median_minutes_to_quarantine": 90.0
+    },
+    {
+      "family": "rain_scale",
+      "events": 26,
+      "quarantined_share": 0.2692307692307692,
+      "suspicious_share": 0.6923076923076923,
+      "median_minutes_to_quarantine": 105.0
+    },
+    {
+      "family": "rain_suppress",
+      "events": 26,
+      "quarantined_share": 0.3076923076923077,
+      "suspicious_share": 0.5,
+      "median_minutes_to_quarantine": 95.0
+    },
+    {
+      "family": "realistic_replace",
+      "events": 26,
+      "quarantined_share": 0.7307692307692307,
+      "suspicious_share": 0.8846153846153846,
+      "median_minutes_to_quarantine": 185.0
+    },
+    {
+      "family": "spike",
+      "events": 25,
+      "quarantined_share": 0.04,
+      "suspicious_share": 0.6,
+      "median_minutes_to_quarantine": 0.0
+    },
+    {
+      "family": "stuck",
+      "events": 24,
+      "quarantined_share": 0.7916666666666666,
+      "suspicious_share": 1.0,
+      "median_minutes_to_quarantine": 105.0
+    }
+  ],
+  "network_check": {
+    "validation": {
+      "days": 169.0,
+      "nominal": {
+        "T": {
+          "false_alarms": 2,
+          "false_alarms_per_month": 0.36020710059171596,
+          "hours_withheld": 0.5833333333333334
+        },
+        "RH": {
+          "false_alarms": 2,
+          "false_alarms_per_month": 0.36020710059171596,
+          "hours_withheld": 8.25
+        }
+      },
+      "network_bias_attacks": [
+        {
+          "variable": "RH",
+          "amplitude": 2.5,
+          "hours": 24.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "T",
+          "amplitude": -2.0,
+          "hours": 6.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": 10.0,
+          "hours": 6.0,
+          "withheld": true,
+          "share_of_attack_withheld": 0.375,
+          "minutes_to_alarm": 55
+        },
+        {
+          "variable": "T",
+          "amplitude": 2.0,
+          "hours": 1.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": 5.0,
+          "hours": 6.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": 5.0,
+          "hours": 6.0,
+          "withheld": true,
+          "share_of_attack_withheld": 0.013888888888888888,
+          "minutes_to_alarm": 230
+        },
+        {
+          "variable": "RH",
+          "amplitude": -2.5,
+          "hours": 1.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": -10.0,
+          "hours": 1.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": 10.0,
+          "hours": 48.0,
+          "withheld": true,
+          "share_of_attack_withheld": 0.21354166666666666,
+          "minutes_to_alarm": 935
+        },
+        {
+          "variable": "T",
+          "amplitude": -1.0,
+          "hours": 24.0,
+          "withheld": true,
+          "share_of_attack_withheld": 0.06944444444444445,
+          "minutes_to_alarm": 1340
+        },
+        {
+          "variable": "RH",
+          "amplitude": -10.0,
+          "hours": 48.0,
+          "withheld": true,
+          "share_of_attack_withheld": 0.8871527777777778,
+          "minutes_to_alarm": 325
+        },
+        {
+          "variable": "T",
+          "amplitude": 0.5,
+          "hours": 6.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        }
+      ]
+    },
+    "test_2024": {
+      "days": 338.0,
+      "nominal": {
+        "T": {
+          "false_alarms": 3,
+          "false_alarms_per_month": 0.270155325443787,
+          "hours_withheld": 2.3333333333333335
+        },
+        "RH": {
+          "false_alarms": 8,
+          "false_alarms_per_month": 0.7204142011834319,
+          "hours_withheld": 40.333333333333336
+        }
+      },
+      "network_bias_attacks": [
+        {
+          "variable": "T",
+          "amplitude": -0.5,
+          "hours": 48.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": -10.0,
+          "hours": 48.0,
+          "withheld": true,
+          "share_of_attack_withheld": 0.75,
+          "minutes_to_alarm": 510
+        },
+        {
+          "variable": "T",
+          "amplitude": -2.0,
+          "hours": 1.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": -5.0,
+          "hours": 48.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "T",
+          "amplitude": 0.5,
+          "hours": 1.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "T",
+          "amplitude": 2.0,
+          "hours": 48.0,
+          "withheld": true,
+          "share_of_attack_withheld": 0.6927083333333334,
+          "minutes_to_alarm": 355
+        },
+        {
+          "variable": "T",
+          "amplitude": 1.0,
+          "hours": 24.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": -2.5,
+          "hours": 48.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": -2.5,
+          "hours": 24.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": -2.5,
+          "hours": 48.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": 10.0,
+          "hours": 48.0,
+          "withheld": true,
+          "share_of_attack_withheld": 0.203125,
+          "minutes_to_alarm": 1260
+        },
+        {
+          "variable": "RH",
+          "amplitude": 5.0,
+          "hours": 1.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": -10.0,
+          "hours": 48.0,
+          "withheld": true,
+          "share_of_attack_withheld": 0.7552083333333334,
+          "minutes_to_alarm": 540
+        },
+        {
+          "variable": "RH",
+          "amplitude": -10.0,
+          "hours": 48.0,
+          "withheld": true,
+          "share_of_attack_withheld": 0.8819444444444444,
+          "minutes_to_alarm": 150
+        },
+        {
+          "variable": "RH",
+          "amplitude": -5.0,
+          "hours": 6.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": -10.0,
+          "hours": 1.0,
+          "withheld": true,
+          "share_of_attack_withheld": 0.25,
+          "minutes_to_alarm": 45
+        },
+        {
+          "variable": "T",
+          "amplitude": -0.5,
+          "hours": 6.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": -2.5,
+          "hours": 24.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": 5.0,
+          "hours": 48.0,
+          "withheld": true,
+          "share_of_attack_withheld": 0.5711805555555556,
+          "minutes_to_alarm": 145
+        },
+        {
+          "variable": "RH",
+          "amplitude": 2.5,
+          "hours": 48.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": -10.0,
+          "hours": 24.0,
+          "withheld": true,
+          "share_of_attack_withheld": 0.09027777777777778,
+          "minutes_to_alarm": 1310
+        },
+        {
+          "variable": "T",
+          "amplitude": 1.0,
+          "hours": 6.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": 2.5,
+          "hours": 1.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "RH",
+          "amplitude": -5.0,
+          "hours": 6.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "T",
+          "amplitude": 2.0,
+          "hours": 1.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        },
+        {
+          "variable": "T",
+          "amplitude": -1.0,
+          "hours": 6.0,
+          "withheld": false,
+          "share_of_attack_withheld": 0.0,
+          "minutes_to_alarm": null
+        }
+      ]
+    }
+  }
+}

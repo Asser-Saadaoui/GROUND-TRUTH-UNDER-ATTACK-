@@ -1,1 +1,1 @@
-"""Reserved for live transport, real datasets and deterministic replay."""
+"""Input and output boundaries: WegenerNet data, MQTT/TLS transport, offline replay, Layer 2 export."""

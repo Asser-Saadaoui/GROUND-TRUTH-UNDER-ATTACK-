@@ -1,75 +1,91 @@
-"""Point- and event-level detection metrics.
+"""Metrics: point, event, family and false-alarm scores.
 
-Conventions: a point is an (time, site, variable) observation; ``labels`` mark points
-the attack *actually* changed; ``eligible`` excludes the warmup. Missing scores count
-against end-to-end recall. No point-adjustment: one hit does not mark a whole event as found.
+Point level (one point = one station, one variable, one 5-min step):
+- TP: alert on a value the attack actually changed; FP: alert on an unchanged value
+- recall = TP / all changed eligible points (unscored points count as misses)
+- precision = TP / (TP + FP); F1 from both. Precision depends on how many
+  attacks we injected (synthetic prevalence), so it is not a deployment number.
+- no point adjustment: one hit does not mark the whole event as found.
+
+False alarms on NOMINAL replays (same weather, no attacks):
+- false episode = start of a run of consecutive alerts on one stream
+- rate = false episodes / (eligible stream-steps / 288), i.e. per stream-day
+
+Event level: an event is detected if any of its changed points is alerted
+during the event; delay = minutes from onset to the first such alert.
 """
 from __future__ import annotations
 
 import numpy as np
+from sklearn.metrics import average_precision_score
+
+STEPS_PER_DAY = 288
 
 
-def ratio(numerator, denominator):
-    """Safe division returning None when the denominator is zero."""
-    return float(numerator/denominator) if denominator else None
+def ratio(a, b):
+    return float(a / b) if b else None
 
 
-def summarize_counts(counts):
-    """Derive precision, recall (scored-only and end-to-end), F1, false-positive rate, coverage,
-    prevalence and false-alert *episodes* per stream-day (48 half-hours = 1 day) from raw counts.
-    """
-    c = dict(counts)
-    c.update(precision=ratio(c["tp"], c["tp"]+c["fp"]),
-             recall_conditional=ratio(c["tp"], c["tp"]+c["fn_scored"]),
-             recall_end_to_end=ratio(c["tp"], c["positive"]),
-             f1=ratio(2*c["tp"], 2*c["tp"]+c["fp"]+c["positive"]-c["tp"]),
-             false_positive_rate=ratio(c["fp"], c["negative_scored"]),
-             coverage=ratio(c["scored"], c["eligible"]),
-             injected_prevalence=ratio(c["positive"], c["eligible"]),
-             false_episodes_per_stream_day=ratio(c["false_episodes"], c["negative"]/48),
-             false_episodes_per_scored_stream_day=ratio(c["false_episodes"], c["negative_scored"]/48))
-    return c
+def point_counts(alert, changed, eligible, scored):
+    """All inputs (T, S) bool. Returns integer counts."""
+    a = alert & eligible
+    return {"tp": int((a & changed).sum()), "fp": int((a & ~changed).sum()),
+            "positive": int((changed & eligible).sum()), "negative": int((~changed & eligible).sum()),
+            "scored": int((scored & eligible).sum()), "eligible": int(eligible.sum())}
 
 
-def point_counts(p_values, labels, eligible, alpha):
-    """Count TP/FP/FN, positives/negatives, coverage and false-alert episodes at threshold ``alpha``.
-
-    A false-alert episode is a run of consecutive false alerts on the same stream (counted once at its start).
-    """
-    valid = np.isfinite(p_values) & eligible
-    alert = valid & (p_values <= alpha)
-    false = alert & ~labels
-    previous = np.concatenate([np.zeros_like(false[:1]), false[:-1]], axis=0)
-    counts = {"tp": int((alert & labels).sum()), "fp": int(false.sum()),
-              "fn_scored": int((valid & labels & ~alert).sum()), "positive": int((labels & eligible).sum()),
-              "negative": int((~labels & eligible).sum()), "negative_scored": int((~labels & valid).sum()),
-              "eligible": int(eligible.sum()), "scored": int(valid.sum()),
-              "false_episodes": int((false & ~previous).sum())}
-    return counts
+def false_episodes(alert, eligible):
+    a = alert & eligible
+    start = a.copy()
+    start[1:] &= ~a[:-1]
+    return {"false_episodes": int(start.sum()), "nominal_eligible": int(eligible.sum()),
+            "false_points": int(a.sum())}
 
 
-def event_metrics(events, p_values, labels, alpha):
-    """Per-attack-event detection: detected flag, first-detection delay, stream-level and point-level recall."""
-    result = []
-    for event in events:
-        start, end = event["start"], event["end"]
-        ix = np.ix_(np.arange(start, end), event["sites"], event["variables"])
-        changed = labels[ix]
-        alerts = np.isfinite(p_values[ix]) & (p_values[ix] <= alpha)
-        affected = changed.any(axis=0)
-        hit = alerts & affected[None]
-        detected = bool(hit.any()) if affected.any() else None
-        delay = int(np.flatnonzero(hit.any(axis=(1, 2)))[0]) if detected else None
-        result.append({**event, "detected": detected, "delay_steps": delay,
-                       "delay_minutes": delay*30 if delay is not None else None,
-                       "affected_streams": int(affected.sum()),
-                       "detected_streams": int((alerts.any(axis=0) & affected).sum()),
-                       "point_changed": int(changed.sum()), "point_true_positives": int((alerts & changed).sum()),
-                       "point_recall": ratio(int((alerts & changed).sum()), int(changed.sum())),
-                       "detected_within_60_minutes": bool(hit[:3].any()) if affected.any() else None})
-    return result
+def summarize(c):
+    out = dict(c)
+    if "tp" in c:
+        tp, fp, pos = c["tp"], c["fp"], c["positive"]
+        out.update(precision=ratio(tp, tp + fp), recall=ratio(tp, pos),
+                   f1=ratio(2 * tp, 2 * tp + fp + (pos - tp)), coverage=ratio(c["scored"], c["eligible"]))
+    if "false_episodes" in c:
+        out["false_episodes_per_stream_day"] = ratio(c["false_episodes"], c["nominal_eligible"] / STEPS_PER_DAY)
+        out["false_alert_share_nominal"] = ratio(c["false_points"], c["nominal_eligible"])
+    return out
 
 
-def aggregate_counts(items):
-    """Sum count dictionaries (e.g. over episodes)."""
-    return {k: sum(item[k] for item in items) for k in items[0]} if items else {}
+def add(total, part):
+    for k, v in part.items():
+        total[k] = total.get(k, 0) + v
+    return total
+
+
+def event_rows(events, alert, changed, eligible, step_minutes=5):
+    """alert/changed/eligible: (T, S, 3) bool. One row per event."""
+    rows = []
+    for e in events:
+        a, b = e["start"], e["end"]
+        ix = np.ix_(np.arange(a, b), e["sites"], e["variables"])
+        ch = changed[ix] & eligible[ix]
+        al = alert[ix] & eligible[ix]
+        hit = al & ch
+        n_changed = int(ch.sum())
+        detected = bool(hit.any()) if n_changed else None
+        first = np.flatnonzero(hit.any(axis=(1, 2)))
+        rows.append({"id": e["id"], "family": e["family"], "variables": e["variables"],
+                     "stations": len(e["sites"]), "duration_minutes": (b - a) * step_minutes,
+                     "amplitude": e.get("amplitude"), "radius_m": e.get("radius_m", 0),
+                     "changed_points": n_changed, "detected": detected,
+                     "delay_minutes": int(first[0] * step_minutes) if len(first) else None,
+                     "point_recall": ratio(int(hit.sum()), n_changed),
+                     "alerted_stations": int((hit.any(axis=0)).sum()),
+                     "affected_stations": int(ch.any(axis=0).sum())})
+    return rows
+
+
+def average_precision(score, labels):
+    ok = np.isfinite(score)
+    y = labels[ok]
+    if not y.any() or y.all():
+        return None
+    return float(average_precision_score(y, score[ok]))

@@ -2,20 +2,22 @@
 
 Two inputs, nothing else:
 
-* **Layer 1** — every ``VerifiedReading`` through :meth:`ResponseEngine.on_verdict`, the L4 sink of
-  ``core.pipeline.ProvenancePipeline``. It supplies the provenance status, the raw signed value and,
-  for imputation, the values of neighbouring sensors.
-* **Layer 3** — the detector output exactly as ``core.detection.adapter.score_stream`` returns it:
-  rows ``time, site_id, variable, p_value, alert``.
+* **Layer 1**: every ``VerifiedReading``, through :meth:`ResponseEngine.on_verdict` (the L4 sink of
+  ``core.pipeline.ProvenancePipeline``). It gives the provenance status, the raw signed value and,
+  for imputation, the values of neighbouring stations.
+* **Layer 3**: the detector's output as ``core.detection.detector.Detector`` returns it: rows
+  ``time, site_id, variable, p_value, alert, station_alert, network_alarm``.
 
-A sensor is a Layer 1 ``sensor_id`` (``wn_grid_y8_x23``); Layer 3 site ``grid_y008_x023`` maps to it by
-grid index. Verdicts are buffered as they arrive; :meth:`ResponseEngine.step` closes one tick and
-decides. Verdicts *arriving* by the tick count against the sensor (a replayed old record counts when it
+A sensor is a station; Layer 1 ``sensor_id`` and Layer 3 ``site_id`` are the same id
+(``grid_y008_x023``). One tick is one 5-minute interval, named by its end (the readings' timestamp).
+Verdicts are buffered as they arrive; :meth:`ResponseEngine.step` closes one tick and decides.
+Verdicts *arriving* by the tick count against the sensor (a replayed old record counts when it
 arrives, not at its forged timestamp); only valid readings timestamped at the tick supply its value.
 
-The rule (thresholds and their justification: ``docs/layer4-thresholds.md``):
+The rule (thresholds and how they were measured: ``docs/layer4-thresholds.md``):
 
-* **Anomaly — alert counts.** A tick is *alerted* when Layer 3 alerted on any variable of the sensor.
+* **Anomaly: alert counts.** A tick is *alerted* when Layer 3's station detector alerted on any
+  variable of the sensor (``station_alert``; rows without that column: ``alert``).
   Over the sensor's last scored ticks: >= ``suspicious_alerts`` in ``short_window`` -> suspicious;
   >= ``quarantine_alerts`` in ``long_window`` -> quarantined. Exit: quarantined -> suspicious when the
   long count falls to ``quarantine_exit_alerts``; suspicious -> trusted when the short count reaches
@@ -27,9 +29,17 @@ The rule (thresholds and their justification: ``docs/layer4-thresholds.md``):
   :meth:`ResponseEngine.release` (or a release entry written by the dashboard into the audit log).
   ``gap`` is noted, not counted (a gap is not proof of deletion). ``unknown_sensor``/``malformed``
   name no enrolled sensor: audited only.
+* **Network alarm.** Layer 3's network check compares the whole network with independent stations; when
+  it fires, every station's reading of that variable is alerted (``alert``), so none is released raw and
+  none can serve to impute another: the variable is withheld network-wide while the alarm lasts. It is
+  not counted against any station (``station_alert`` is the station's own evidence): a network-wide shift
+  is not one station's fault, and quarantining all of them would only delay recovery. Start and end are
+  audited once (``network_alarm``) and each decision's explanation names it.
 * **Release.** A valid, non-alerted reading of a *trusted* sensor is released raw; otherwise the median of
-  the same quantity at trusted neighbours with valid readings this tick (``impute``), if at least
-  ``min_neighbors``; else withheld. Raw values are always kept in the decision and the audit log.
+  the same quantity at trusted neighbours whose reading this tick is valid, not alerted and in the
+  sensor's unit (``impute``),
+  if at least ``min_neighbors``; else withheld. Neighbours: ``neighbors`` (the detector's 6 nearest stations,
+  ``adapters.wegenernet_stations.nearest``). Raw values are always kept in the decision and the audit log.
 * ``trust_score`` is a [0, 1] summary of the same counts for display and ranking; the *state* is decided
   by the count thresholds above.
 
@@ -51,24 +61,30 @@ import numpy as np
 import pandas as pd
 
 from core.contracts import TrustDecision, VariableEvidence
-from core.detection.adapter import DEFAULT_QUANTITIES, _key, grid_index
-from core.detection.utils import VARIABLES
 
+# The detector's variables and the Layer 1 quantity of each (config/data.yaml)
+QUANTITIES = {"temperature_c": "T_z300m", "relative_humidity_pct": "RH", "precip_mm_5min": "Precip"}
+VARIABLES = tuple(QUANTITIES)
+SHORT = ("T", "RH", "Precip")                      # the detector's names in reports/detection/selection.json
 FAILURES = frozenset({"bad_signature", "revoked_key", "replay", "out_of_window", "chain_anomaly"})
 NO_SENSOR = frozenset({"unknown_sensor", "malformed"})   # audit only
-GRID_STEPS = ((-1, 0), (1, 0), (0, -1), (0, 1))
+
+
+def _key(ts):
+    """Aware timestamp -> UTC-naive ``datetime64[ns]``, the time convention of the Layer 3 rows."""
+    return np.datetime64(pd.Timestamp(ts).tz_convert("UTC").tz_localize(None), "ns")
 
 
 @dataclass(frozen=True)
 class TrustPolicy:
-    """Layer 4 thresholds. Values and their derivation: docs/layer4-thresholds.md."""
-    short_window: int = 12                 # scored ticks (6 h at 30 min)
-    suspicious_alerts: int = 3             # alerted ticks in short_window -> suspicious
+    """Layer 4 thresholds, in 5-minute ticks. Values and their derivation: docs/layer4-thresholds.md."""
+    short_window: int = 36                 # scored ticks (3 h)
+    suspicious_alerts: int = 2             # alerted ticks in short_window -> suspicious
     trusted_exit_alerts: int = 0           # suspicious -> trusted when the short count is at most this
-    long_window: int = 24                  # scored ticks (12 h)
-    quarantine_alerts: int = 6             # alerted ticks in long_window -> quarantined
-    quarantine_exit_alerts: int = 2        # anomaly quarantine -> suspicious when the long count is at most this
-    provenance_window: int = 4             # ticks (2 h)
+    long_window: int = 288                 # scored ticks (24 h)
+    quarantine_alerts: int = 18            # alerted ticks in long_window -> quarantined
+    quarantine_exit_alerts: int = 6        # anomaly quarantine -> suspicious when the long count is at most this
+    provenance_window: int = 24            # ticks (2 h)
     provenance_quarantine_failures: int = 3
     min_neighbors: int = 2
     audit_nominal: bool = True             # log every decision, not only non-nominal ones
@@ -85,61 +101,23 @@ class TrustPolicy:
             raise ValueError("provenance_window, provenance_quarantine_failures and min_neighbors must be >= 1")
 
 
-def alphas_from_policy(policy):
-    """``{variable: alpha}`` from a frozen L3 ``Detector.policy`` (list of rules in VARIABLES order)."""
-    return {v: float(rule["alpha"]) for v, rule in zip(VARIABLES, policy)}
-
-
-def grid_neighbors(sensor_id):
-    """Four cardinal grid neighbours of a ``wn_grid_y{Y}_x{X}`` sensor; none for other id schemes."""
-    try:
-        y, x = grid_index(sensor_id)
-    except ValueError:
-        return ()
-    return tuple(f"wn_grid_y{y+dy}_x{x+dx}" for dy, dx in GRID_STEPS if y + dy >= 0 and x + dx >= 0)
-
-
-def sensor_id_for_site(site_id):
-    """Layer 1 sensor id of a Layer 3 site: ``grid_y008_x023`` -> ``wn_grid_y8_x23``; other ids unchanged."""
-    try:
-        y, x = grid_index(site_id)
-    except ValueError:
-        return str(site_id)
-    return f"wn_grid_y{y}_x{x}"
-
-
-def neighbors_from_sites(sites, k=4, max_m="auto"):
-    """``{sensor_id: (sensor_id, ...)}``: the ``k`` nearest sites by easting/northing (within ``max_m``).
-
-    ``sites`` is a DataFrame with ``site_id``, ``easting_m``, ``northing_m`` (e.g. the detector's
-    ``extractor.sites``); works for any id scheme, not only a regular grid. Prefer this to
-    :func:`grid_neighbors` for real data: the detector's grid indices are not consecutive (sites are 15
-    index steps apart), so index +-1 finds no neighbour there. ``max_m="auto"`` keeps sites within 1.25x the
-    median nearest-site distance (the four direct neighbours on a regular grid); ``None`` disables it.
-    """
-    ids = [sensor_id_for_site(s) for s in sites["site_id"]]
-    xy = np.column_stack([sites["easting_m"].to_numpy(float), sites["northing_m"].to_numpy(float)])
-    dist = np.hypot(xy[:, None, 0] - xy[None, :, 0], xy[:, None, 1] - xy[None, :, 1])
-    np.fill_diagonal(dist, np.inf)
-    if isinstance(max_m, str):
-        nearest = dist.min(axis=1)
-        nearest = nearest[np.isfinite(nearest)]
-        max_m = 1.25 * float(np.median(nearest)) if len(nearest) else None
-    out = {}
-    for i, sid in enumerate(ids):
-        order = [j for j in np.argsort(dist[i], kind="stable")[:k] if np.isfinite(dist[i, j])]
-        out[sid] = tuple(ids[j] for j in order if max_m is None or dist[i, j] <= max_m)
-    return out
+def alphas_from_selection(selected):
+    """``{variable: alpha}`` from the detector's frozen selection (``selection.json`` -> ``selected``)."""
+    return {v: float(selected[s]["alpha"]) for v, s in zip(VARIABLES, SHORT)}
 
 
 def score_index(scores):
-    """Index Layer 3 rows as ``{(time_ns, sensor_id): {variable: (p_value, alert)}}``."""
+    """Index Layer 3 rows as ``{(time_ns, sensor_id): {variable: (p_value, alert, station_alert, network_alarm)}}``.
+
+    Rows without ``station_alert`` / ``network_alarm`` count every alert against the station."""
     index = defaultdict(dict)
     if scores is None or len(scores) == 0:
         return index
-    for time, site, variable, p, alert in scores[["time", "site_id", "variable", "p_value", "alert"]].itertuples(index=False):
-        y, x = grid_index(site)
-        index[(np.datetime64(pd.Timestamp(time), "ns"), f"wn_grid_y{y}_x{x}")][variable] = (float(p), bool(alert))
+    station = scores["station_alert"] if "station_alert" in scores else scores["alert"]
+    network = scores["network_alarm"] if "network_alarm" in scores else np.zeros(len(scores), bool)
+    for time, site, variable, p, alert, st, net in zip(scores["time"], scores["site_id"], scores["variable"],
+                                                      scores["p_value"], scores["alert"], station, network):
+        index[(np.datetime64(pd.Timestamp(time), "ns"), site)][variable] = (float(p), bool(alert), bool(st), bool(net))
     return index
 
 
@@ -169,13 +147,14 @@ class ResponseEngine:
     policy: TrustPolicy = field(default_factory=TrustPolicy)
     audit: object | None = None                       # core.response.auditlog.AuditLog
     alphas: dict = field(default_factory=dict)
-    quantities: dict = field(default_factory=lambda: dict(DEFAULT_QUANTITIES))
-    neighbors: dict | None = None                     # {sensor_id: [sensor_id, ...]}; default: grid
+    quantities: dict = field(default_factory=lambda: dict(QUANTITIES))
+    neighbors: dict = field(default_factory=dict)     # {sensor_id: [sensor_id, ...]}; none: no imputation
     sensors: dict = field(default_factory=lambda: defaultdict(SensorTrust))
     pending: list = field(default_factory=list)
     seen: OrderedDict = field(default_factory=OrderedDict)
     last_tick: object = None
     release_cursor: int = 0                           # last audit seq scanned for dashboard releases
+    network_active: set = field(default_factory=set)  # variables whose network alarm is on
     store: object | None = None                       # core.response.state.EngineStore
 
     # ---------------------------------------------------------------- persistence
@@ -184,6 +163,7 @@ class ResponseEngine:
         head = self.audit.head() if self.audit is not None else (0, None)
         return {"version": 1, "last_tick": self.last_tick.isoformat() if self.last_tick else None,
                 "release_cursor": self.release_cursor, "audit_head": list(head),
+                "network_active": sorted(self.network_active),
                 "sensors": {sid: s.to_dict() for sid, s in self.sensors.items()}}
 
     def _save(self, consumed=()):
@@ -208,6 +188,7 @@ class ResponseEngine:
             engine.sensors.update({sid: SensorTrust.from_dict(d) for sid, d in snap.get("sensors", {}).items()})
             engine.last_tick = datetime.fromisoformat(snap["last_tick"]) if snap.get("last_tick") else None
             engine.release_cursor = int(snap.get("release_cursor", 0))
+            engine.network_active = set(snap.get("network_active", ()))
         for event_id in store.seen()[-engine.policy.dedup_memory:]:
             engine.seen[event_id] = None
         engine.pending = store.pending()
@@ -316,13 +297,16 @@ class ResponseEngine:
             for event_id, verdict in items:
                 if verdict.reading.observed_at == ts:
                     current.setdefault((sid, verdict.reading.quantity), []).append((event_id, verdict))
-        # Phase 1: state of every sensor, so imputation sees this tick's states.
+        # Pass 1: state of every sensor, so imputation sees this tick's states.
         staged = [(sid, self._update(sid, arrived.get(sid, []), scores.get((key_time, sid), {})))
                   for sid in sorted(sensors)]
-        # Phase 2: release / impute and the decision record.
+        self._network(ts, {v for _, update in staged for v in update["network"]})
+        alerted_now = {(sid, self.quantities[v]) for sid, update in staged
+                       for v, (_, alert, _) in update["per_variable"].items() if alert}
+        # Pass 2: release / impute and the decision record.
         decisions = []
         for sid, update in staged:
-            decision = self._decide(ts, sid, update, current)
+            decision = self._decide(ts, sid, update, current, alerted_now)
             decisions.append(decision)
             if self.audit is not None and (self.policy.audit_nominal or decision.category != "nominal"
                                            or decision.actions or decision.state != decision.previous_state):
@@ -340,12 +324,16 @@ class ResponseEngine:
             if v.analysis_eligible:
                 sensor.units[v.reading.quantity] = v.reading.unit
         gap = any(v.status == "gap" for _, v in items)
-        per_variable = {}
+        per_variable, station_alerted, network = {}, [], []
         for variable in VARIABLES:
-            pv, alert = sensor_scores.get(variable, (None, False))
+            pv, alert, station_alert, network_alarm = sensor_scores.get(variable, (None, False, False, False))
             per_variable[variable] = (pv, alert, self.alphas.get(variable) if pv is not None else None)
+            if station_alert:
+                station_alerted.append(variable)
+            if network_alarm:
+                network.append(variable)
         scored = any(pv is not None for pv, _, _ in per_variable.values())
-        alerted = any(alert for _, alert, _ in per_variable.values())
+        alerted = bool(station_alerted)          # evidence against this sensor; network alarms are not
         if scored:   # unscored ticks give no evidence and do not age the alert window
             sensor.alerts.append(alerted)
             while len(sensor.alerts) > p.long_window:
@@ -377,7 +365,7 @@ class ResponseEngine:
         elif not scored:
             category = "unscored"
         else:
-            category = "authentic_but_suspicious" if alerted else "nominal"
+            category = "authentic_but_suspicious" if any(al for _, al, _ in per_variable.values()) else "nominal"
         if sensor.state == "quarantined" and sensor.cause == "provenance":
             sensor.trust = 0.0
         else:
@@ -385,10 +373,22 @@ class ResponseEngine:
             sensor.trust = float((1.0 - pressure) * (1.0 - min(1.0, recent_failures / p.provenance_quarantine_failures)))
         stale = sum(1 for _, v in items if v.status == "valid" and v.reading.observed_at != self.last_tick)
         return dict(previous=previous, category=category, failed=failed, gap=gap, stale=stale, short=short,
-                    long=long, recent_failures=recent_failures, per_variable=per_variable)
+                    long=long, recent_failures=recent_failures, per_variable=per_variable,
+                    station_alerted=station_alerted, network=network)
+
+    def _network(self, ts, now):
+        """Audit the start and the end of a network-check alarm, once for the whole network."""
+        for variable in sorted(now - self.network_active):
+            if self.audit is not None:
+                self.audit.append(ts, "network_alarm", {"variable": variable, "state": "start",
+                                                        "response": "variable withheld network-wide; not counted against stations"})
+        for variable in sorted(self.network_active - now):
+            if self.audit is not None:
+                self.audit.append(ts, "network_alarm", {"variable": variable, "state": "end"})
+        self.network_active = set(now)
 
     def _neighbors(self, sid):
-        return tuple(self.neighbors.get(sid, ())) if self.neighbors is not None else grid_neighbors(sid)
+        return tuple(self.neighbors.get(sid, ()))
 
     @staticmethod
     def _usable(entries):
@@ -396,8 +396,8 @@ class ResponseEngine:
         valid = [(e, v) for e, v in entries or () if v.analysis_eligible]
         return valid[0] if len(valid) == 1 else None
 
-    def _impute(self, sid, quantity, current, unit=None):
-        """Median of the quantity at trusted neighbours with a usable reading this tick.
+    def _impute(self, sid, quantity, current, unit=None, alerted_now=frozenset()):
+        """Median of the quantity at trusted neighbours with a usable, unalerted reading this tick.
 
         Only peers reporting in the sensor's unit (its own reading's unit, else the unit of its last valid
         reading, else the most common unit among the peers) are used: a median across units is meaningless.
@@ -406,7 +406,8 @@ class ResponseEngine:
         peers = []
         for peer in self._neighbors(sid):
             usable = self._usable(current.get((peer, quantity)))
-            if usable is not None and peer in self.sensors and self.sensors[peer].state == "trusted":
+            if (usable is not None and peer in self.sensors and self.sensors[peer].state == "trusted"
+                    and (peer, quantity) not in alerted_now):
                 peers.append(usable[1].reading)
         unit = unit or self.sensors[sid].units.get(quantity)
         if unit is None and peers:
@@ -416,7 +417,7 @@ class ResponseEngine:
             return None, len(peers), unit
         return float(statistics.median(r.value for r in peers)), len(peers), unit
 
-    def _decide(self, ts, sid, update, current):
+    def _decide(self, ts, sid, update, current, alerted_now=frozenset()):
         sensor = self.sensors[sid]
         evidence, imputed, withheld = [], [], []
         for variable in VARIABLES:
@@ -434,7 +435,7 @@ class ResponseEngine:
             if sensor.state == "trusted" and usable is not None and not alert:
                 release, released, n = "raw", raw_value, 0
             else:
-                released, n, unit = self._impute(sid, quantity, current, unit)
+                released, n, unit = self._impute(sid, quantity, current, unit, alerted_now)
                 release = "imputed" if released is not None else "withheld"
                 (imputed if released is not None else withheld).append(variable)
             evidence.append(VariableEvidence(
@@ -467,13 +468,17 @@ class ResponseEngine:
             detail = ", ".join(f"{q}={s} (event {e})" for q, s, e in update["failed"])
             parts.append(f"Layer 1 rejected {detail}; {update['recent_failures']} provenance failure(s) in the last "
                          f"{p.provenance_window} tick(s).")
-        if alerted:
-            parts.append("Signature valid but Layer 3 alerted on " + ", ".join(alerted) +
+        if update["station_alerted"]:
+            parts.append("Signature valid but Layer 3 alerted on " + ", ".join(update["station_alerted"]) +
                          " (authentic but suspicious: possible physical spoofing or compromised node).")
-        elif update["category"] == "unscored":
-            parts.append("Layer 3 did not score this tick (warm-up or incomplete history); no detector evidence.")
-        elif not update["failed"]:
-            parts.append("Provenance valid and no Layer 3 alert.")
+        if update["network"]:
+            parts.append("Network check alarm on " + ", ".join(update["network"]) + ": the whole network disagrees "
+                         "with the independent reference stations; not counted against this sensor.")
+        if not alerted:
+            if update["category"] == "unscored":
+                parts.append("Layer 3 did not score this tick (warm-up or incomplete history); no detector evidence.")
+            elif not update["failed"]:
+                parts.append("Provenance valid and no Layer 3 alert.")
         parts.append(f"Alerted ticks: {update['short']}/{p.short_window} (suspicious at {p.suspicious_alerts}), "
                      f"{update['long']}/{p.long_window} (quarantine at {p.quarantine_alerts}).")
         if update["gap"]:
@@ -489,7 +494,7 @@ class ResponseEngine:
         if imputed:
             parts.append("Released neighbour-median estimate for " + ", ".join(imputed) + "; raw value kept.")
         if withheld:
-            parts.append("Withheld " + ", ".join(withheld) + " (no trusted value and too few trusted neighbours).")
+            parts.append("Withheld " + ", ".join(withheld) + " (no trusted value and too few trusted neighbours with an unalerted reading).")
         return " ".join(parts)
 
     # ---------------------------------------------------------------- downstream release

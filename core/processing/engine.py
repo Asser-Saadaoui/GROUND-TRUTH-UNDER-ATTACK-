@@ -153,10 +153,3 @@ class ProcessingEngine:
         results = tuple(self.build_window(items, start=start, end=end, as_of=as_of, references=refs)
                         for (start, end), items in sorted(groups.items()))
         return results, tuple(unassigned)
-
-
-    @staticmethod
-    def hourly(cells, neighbors, variables):
-        """Opt-in multivariate hourly processor; legacy windows remain unchanged."""
-        from core.processing.hourly import HourlyEngine
-        return HourlyEngine(cells, neighbors, variables)

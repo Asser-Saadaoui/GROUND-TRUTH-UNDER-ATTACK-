@@ -92,14 +92,22 @@ class DatasetExperiment:
         self.now = None
         self.verifier = Verifier(self.registry,clock=lambda:self.now)
 
-    def verify(self, sample):
+    def sign(self, sample):
+        """Sign one measurement at its sensor; returns the wire bytes (not yet delivered)."""
         signer = self.signers[sample.sensor_id]
         reading = signer.sign(sample.value,unit=sample.unit,quantity=sample.quantity,
                               timestamp=sample.observed_at,location=sample.location)
         self.now = sample.observed_at
-        payload = encode_reading(reading)
-        event_id,event = self.verifier.verify(payload,topic=f'sensors/raw/{sample.sensor_id}')
         signer.state.acknowledge(reading)
+        return encode_reading(reading)
+
+    def deliver(self, payload, sensor_id):
+        """Hand wire bytes (genuine, altered or replayed) to the verifier."""
+        return self.verifier.verify(payload,topic=f'sensors/raw/{sensor_id}')
+
+    def verify(self, sample):
+        payload = self.sign(sample)
+        event_id,event = self.deliver(payload,sample.sensor_id)
         return event_id,event,payload
 
     def discard_delivered(self):

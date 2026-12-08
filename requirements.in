@@ -1,4 +1,4 @@
-# Phase 1 dependencies; exact transitive versions/hashes are in requirements.txt.
+# Core dependencies (Layers 1, 2 and 4, tests); exact transitive versions/hashes are in requirements.txt.
 pydantic>=2.12,<3
 cryptography>=46,<51
 paho-mqtt>=2.1,<3

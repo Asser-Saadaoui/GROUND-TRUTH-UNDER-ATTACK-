@@ -1,0 +1,194 @@
+[2026-12-08 00:03:05] reference: start
+[2026-12-08 00:03:05] reference: loading 2022 (train split)
+[2026-12-08 00:03:09] reference: variable 0
+[2026-12-08 00:03:40] reference: variable 1
+[2026-12-08 00:04:07] reference: variable 2
+[2026-12-08 00:04:29] reference: network check against GeoSphere
+[2026-12-08 00:04:32] reference: nominal component scales from every 3rd training episode
+[2026-12-08 00:05:44] reference: done in 159 s
+[2026-12-08 00:05:44] training_set: start
+[2026-12-08 00:06:09] training_set: train-00 done
+[2026-12-08 00:06:33] training_set: train-01 done
+[2026-12-08 00:06:53] training_set: train-02 done
+[2026-12-08 00:07:05] training_set: train-03 done
+[2026-12-08 00:07:16] training_set: train-04 done
+[2026-12-08 00:07:27] training_set: train-05 done
+[2026-12-08 00:07:38] training_set: train-06 done
+[2026-12-08 00:07:50] training_set: train-07 done
+[2026-12-08 00:08:01] training_set: train-08 done
+[2026-12-08 00:08:13] training_set: train-09 done
+[2026-12-08 00:08:24] training_set: train-10 done
+[2026-12-08 00:08:35] training_set: train-11 done
+[2026-12-08 00:08:46] training_set: train-12 done
+[2026-12-08 00:08:58] training_set: train-13 done
+[2026-12-08 00:09:09] training_set: train-14 done
+[2026-12-08 00:09:20] training_set: train-15 done
+[2026-12-08 00:09:32] training_set: train-16 done
+[2026-12-08 00:09:44] training_set: train-17 done
+[2026-12-08 00:09:57] training_set: train-18 done
+[2026-12-08 00:10:09] training_set: train-19 done
+[2026-12-08 00:10:20] training_set: train-20 done
+[2026-12-08 00:10:32] training_set: train-21 done
+[2026-12-08 00:10:43] training_set: train-22 done
+[2026-12-08 00:10:55] training_set: train-23 done
+[2026-12-08 00:11:06] training_set: train-24 done
+[2026-12-08 00:11:17] training_set: train-25 done
+[2026-12-08 00:11:18] training_set: done in 334 s
+[2026-12-08 00:11:18] models: start
+[2026-12-08 00:18:04] models: done in 406 s
+[2026-12-08 00:18:04] calibration: start
+[2026-12-08 00:18:19] calibration: bank train-24 done
+[2026-12-08 00:18:34] calibration: bank train-25 done
+[2026-12-08 00:18:49] calibration: calibration-00 done
+[2026-12-08 00:19:05] calibration: calibration-02 done
+[2026-12-08 00:19:21] calibration: calibration-04 done
+[2026-12-08 00:19:36] calibration: calibration-06 done
+[2026-12-08 00:19:51] calibration: calibration-08 done
+[2026-12-08 00:20:06] calibration: calibration-10 done
+[2026-12-08 00:20:24] calibration: calibration-12 done
+[2026-12-08 00:20:40] calibration: calibration-14 done
+[2026-12-08 00:20:57] calibration: calibration-16 done
+[2026-12-08 00:21:12] calibration: calibration-18 done
+[2026-12-08 00:21:29] calibration: calibration-20 done
+[2026-12-08 00:21:44] calibration: calibration-22 done
+[2026-12-08 00:22:01] calibration: calibration-24 done
+[2026-12-08 00:22:02] calibration: done in 238 s
+[2026-12-08 00:22:02] validation: start
+[2026-12-08 00:22:35] validation: validation-01 done (17 events)
+[2026-12-08 00:23:05] validation: validation-03 done (17 events)
+[2026-12-08 00:23:37] validation: validation-05 done (17 events)
+[2026-12-08 00:24:09] validation: validation-07 done (17 events)
+[2026-12-08 00:24:43] validation: validation-09 done (17 events)
+[2026-12-08 00:25:14] validation: validation-11 done (17 events)
+[2026-12-08 00:25:46] validation: validation-13 done (17 events)
+[2026-12-08 00:26:17] validation: validation-15 done (17 events)
+[2026-12-08 00:26:47] validation: validation-17 done (17 events)
+[2026-12-08 00:27:18] validation: validation-19 done (17 events)
+[2026-12-08 00:27:50] validation: validation-21 done (17 events)
+[2026-12-08 00:28:20] validation: validation-23 done (17 events)
+[2026-12-08 00:28:52] validation: validation-25 done (17 events)
+[2026-12-08 00:28:52] validation: done in 410 s
+[2026-12-08 00:28:52] select: start
+[2026-12-08 00:29:08] select: validation-01.npz done
+[2026-12-08 00:29:23] select: validation-03.npz done
+[2026-12-08 00:29:37] select: validation-05.npz done
+[2026-12-08 00:29:52] select: validation-07.npz done
+[2026-12-08 00:30:06] select: validation-09.npz done
+[2026-12-08 00:30:21] select: validation-11.npz done
+[2026-12-08 00:30:35] select: validation-13.npz done
+[2026-12-08 00:30:49] select: validation-15.npz done
+[2026-12-08 00:31:03] select: validation-17.npz done
+[2026-12-08 00:31:17] select: validation-19.npz done
+[2026-12-08 00:31:31] select: validation-21.npz done
+[2026-12-08 00:31:46] select: validation-23.npz done
+[2026-12-08 00:32:00] select: validation-25.npz done
+[2026-12-08 00:32:00] select: done in 187 s
+[2026-12-08 00:32:00] validation_report: start
+[2026-12-08 00:33:05] validation_report: done in 66 s
+[2026-12-08 00:33:06] lofo: start
+[2026-12-08 00:34:16] lofo: T without offset: point recall 0.836 -> 0.834 (with unsupervised 0.917)
+[2026-12-08 00:35:25] lofo: T without drift: point recall 0.705 -> 0.703 (with unsupervised 0.703)
+[2026-12-08 00:36:34] lofo: T without spike: point recall 0.750 -> 0.750 (with unsupervised 0.750)
+[2026-12-08 00:37:45] lofo: T without noise: point recall 0.994 -> 0.481 (with unsupervised 0.487)
+[2026-12-08 00:38:53] lofo: T without flatline: point recall 0.560 -> 0.519 (with unsupervised 0.519)
+[2026-12-08 00:39:58] lofo: T without stuck: point recall 0.978 -> 0.942 (with unsupervised 0.954)
+[2026-12-08 00:41:08] lofo: T without multi_offset: point recall 0.466 -> 0.255 (with unsupervised 0.370)
+[2026-12-08 00:42:21] lofo: T without gain: point recall 0.733 -> 0.724 (with unsupervised 0.725)
+[2026-12-08 00:43:30] lofo: T without intermittent_offset: point recall 0.729 -> 0.716 (with unsupervised 0.720)
+[2026-12-08 00:44:38] lofo: T without realistic_replace: point recall 0.606 -> 0.563 (with unsupervised 0.595)
+[2026-12-08 00:45:48] lofo: T without cycle_shaped: point recall 0.706 -> 0.691 (with unsupervised 0.837)
+[2026-12-08 00:47:03] lofo: T without network_bias: point recall 0.001 -> 0.001 (with unsupervised 0.002)
+[2026-12-08 00:48:13] lofo: T without multivariate: point recall 0.729 -> 0.722 (with unsupervised 0.737)
+[2026-12-08 00:49:29] lofo: RH without offset: point recall 0.986 -> 0.965 (with unsupervised 0.965)
+[2026-12-08 00:50:45] lofo: RH without drift: point recall 0.481 -> 0.310 (with unsupervised 0.310)
+[2026-12-08 00:52:00] lofo: RH without spike: point recall 0.800 -> 0.600 (with unsupervised 0.600)
+[2026-12-08 00:53:14] lofo: RH without noise: point recall 0.840 -> 0.361 (with unsupervised 0.375)
+[2026-12-08 00:54:30] lofo: RH without flatline: point recall 0.029 -> 0.009 (with unsupervised 0.009)
+[2026-12-08 00:55:45] lofo: RH without stuck: point recall 0.987 -> 0.974 (with unsupervised 0.981)
+[2026-12-08 01:04:29] lofo: RH without multi_offset: point recall 0.530 -> 0.296 (with unsupervised 0.319)
+[2026-12-08 01:05:47] lofo: RH without gain: point recall 0.577 -> 0.524 (with unsupervised 0.524)
+[2026-12-08 01:07:01] lofo: RH without intermittent_offset: point recall 0.986 -> 0.968 (with unsupervised 0.968)
+[2026-12-08 01:08:17] lofo: RH without realistic_replace: point recall 0.720 -> 0.698 (with unsupervised 0.842)
+[2026-12-08 01:09:36] lofo: RH without cycle_shaped: point recall 0.621 -> 0.554 (with unsupervised 0.559)
+[2026-12-08 01:10:50] lofo: RH without network_bias: point recall 0.037 -> 0.028 (with unsupervised 0.028)
+[2026-12-08 01:12:08] lofo: RH without invalid_range: point recall 1.000 -> 1.000 (with unsupervised 1.000)
+[2026-12-08 01:13:32] lofo: RH without multivariate: point recall 0.234 -> 0.209 (with unsupervised 0.220)
+[2026-12-08 01:14:05] lofo: Precip without rain_scale: point recall 0.783 -> 0.087 (with unsupervised 0.787)
+[2026-12-08 01:14:19] lofo: Precip without rain_suppress: point recall 0.753 -> 0.273 (with unsupervised 0.520)
+[2026-12-08 01:14:44] lofo: Precip without rain_inject: point recall 0.970 -> 0.119 (with unsupervised 0.943)
+[2026-12-08 01:14:44] lofo: done in 2062 s
+[2026-12-08 01:14:44] evasion: start
+[2026-12-08 01:15:14] evasion: offset 0.25: event recall 0.4166666666666667 (chance 0.0), point recall 0.09606481481481481
+[2026-12-08 01:15:41] evasion: offset 0.5: event recall 0.5 (chance 0.0), point recall 0.3483796296296296
+[2026-12-08 01:16:08] evasion: offset 0.75: event recall 0.75 (chance 0.08333333333333333), point recall 0.2951388888888889
+[2026-12-08 01:16:36] evasion: offset 1.0: event recall 0.8333333333333334 (chance 0.0), point recall 0.6134259259259259
+[2026-12-08 01:17:04] evasion: offset 1.5: event recall 1.0 (chance 0.0), point recall 0.9930555555555555
+[2026-12-08 01:17:31] evasion: offset 2.0: event recall 1.0 (chance 0.0), point recall 0.9965277777777778
+[2026-12-08 01:18:00] evasion: offset 3.0: event recall 1.0 (chance 0.0), point recall 1.0
+[2026-12-08 01:18:29] evasion: drift 0.5: event recall 0.45454545454545453 (chance 0.0), point recall 0.09469696969696971
+[2026-12-08 01:18:56] evasion: drift 1.0: event recall 0.8 (chance 0.0), point recall 0.48611111111111116
+[2026-12-08 01:19:23] evasion: drift 2.0: event recall 1.0 (chance 0.0), point recall 0.7045454545454545
+[2026-12-08 01:19:52] evasion: drift 3.0: event recall 1.0 (chance 0.18181818181818182), point recall 0.7297979797979797
+[2026-12-08 01:20:19] evasion: drift 4.0: event recall 1.0 (chance 0.0), point recall 0.8333333333333331
+[2026-12-08 01:20:45] evasion: spike 0.5: event recall 0.08333333333333333 (chance 0.0), point recall 0.08333333333333333
+[2026-12-08 01:21:12] evasion: spike 1.0: event recall 0.75 (chance 0.0), point recall 0.75
+[2026-12-08 01:21:38] evasion: spike 1.5: event recall 0.9166666666666666 (chance 0.0), point recall 0.9166666666666666
+[2026-12-08 01:22:05] evasion: spike 2.0: event recall 0.9166666666666666 (chance 0.0), point recall 0.9166666666666666
+[2026-12-08 01:22:33] evasion: spike 3.0: event recall 1.0 (chance 0.0), point recall 1.0
+[2026-12-08 01:23:00] evasion: spike 4.0: event recall 1.0 (chance 0.0), point recall 1.0
+[2026-12-08 01:23:27] evasion: patch_3km 0.25: event recall 0.5833333333333334 (chance 0.16666666666666666), point recall 0.010711639183861407
+[2026-12-08 01:23:55] evasion: patch_3km 0.5: event recall 0.45454545454545453 (chance 0.09090909090909091), point recall 0.02002665544332211
+[2026-12-08 01:24:24] evasion: patch_3km 1.0: event recall 0.8181818181818182 (chance 0.09090909090909091), point recall 0.11877913752913752
+[2026-12-08 01:24:51] evasion: patch_3km 1.5: event recall 1.0 (chance 0.0), point recall 0.4485226733143399
+[2026-12-08 01:25:18] evasion: patch_3km 2.0: event recall 1.0 (chance 0.0), point recall 0.7421039724164724
+[2026-12-08 01:25:46] evasion: patch_3km 3.0: event recall 1.0 (chance 0.18181818181818182), point recall 0.8190503765314372
+[2026-12-08 01:26:13] evasion: patch_6km 0.25: event recall 0.75 (chance 0.16666666666666666), point recall 0.004777019677062935
+[2026-12-08 01:26:40] evasion: patch_6km 0.5: event recall 0.6666666666666666 (chance 0.16666666666666666), point recall 0.03424760191061648
+[2026-12-08 01:27:06] evasion: patch_6km 1.0: event recall 1.0 (chance 0.08333333333333333), point recall 0.06968378185251278
+[2026-12-08 01:27:33] evasion: patch_6km 1.5: event recall 0.9166666666666666 (chance 0.16666666666666666), point recall 0.24515892855526597
+[2026-12-08 01:28:00] evasion: patch_6km 2.0: event recall 1.0 (chance 0.16666666666666666), point recall 0.6102547911217197
+[2026-12-08 01:28:28] evasion: patch_6km 3.0: event recall 1.0 (chance 0.16666666666666666), point recall 0.6856909241662695
+[2026-12-08 01:28:55] evasion: network_bias 0.25: event recall 0.3333333333333333 (chance 0.4166666666666667), point recall 0.0015083632019115888
+[2026-12-08 01:29:23] evasion: network_bias 0.5: event recall 0.3333333333333333 (chance 0.3333333333333333), point recall 0.00027628434886499404
+[2026-12-08 01:29:51] evasion: network_bias 1.0: event recall 0.5454545454545454 (chance 0.6363636363636364), point recall 0.0016047572499185403
+[2026-12-08 01:30:20] evasion: network_bias 2.0: event recall 1.0 (chance 0.5454545454545454), point recall 0.22950472466601496
+[2026-12-08 01:30:47] evasion: rh_offset 2.0: event recall 0.5 (chance 0.1), point recall 0.3128205128205128
+[2026-12-08 01:31:14] evasion: rh_offset 4.0: event recall 0.7 (chance 0.0), point recall 0.35388888888888886
+[2026-12-08 01:31:43] evasion: rh_offset 6.0: event recall 0.8888888888888888 (chance 0.0), point recall 0.5229873065553817
+[2026-12-08 01:32:10] evasion: rh_offset 8.0: event recall 0.6666666666666666 (chance 0.0), point recall 0.5057870370370371
+[2026-12-08 01:32:37] evasion: rh_offset 10.0: event recall 0.8181818181818182 (chance 0.0), point recall 0.5631313131313131
+[2026-12-08 01:33:03] evasion: rh_offset 15.0: event recall 0.7 (chance 0.1), point recall 0.6237704918032787
+[2026-12-08 01:33:29] evasion: rh_offset 20.0: event recall 0.9166666666666666 (chance 0.08333333333333333), point recall 0.8655092592592593
+[2026-12-08 01:33:29] evasion: done in 1125 s
+[2026-12-08 01:33:29] freeze: start
+[2026-12-08 01:33:30] freeze: done in 1 s
+[2026-12-08 01:33:30] live: start
+[2026-12-08 01:38:25] live: done in 295 s
+[2026-12-08 01:38:25] test: start
+[2026-12-08 01:39:15] test: test-00 done
+[2026-12-08 01:40:04] test: test-01 done
+[2026-12-08 01:40:51] test: test-02 done
+[2026-12-08 01:41:38] test: test-03 done
+[2026-12-08 01:42:24] test: test-04 done
+[2026-12-08 01:43:12] test: test-05 done
+[2026-12-08 01:44:02] test: test-06 done
+[2026-12-08 01:44:52] test: test-07 done
+[2026-12-08 01:45:39] test: test-08 done
+[2026-12-08 01:46:26] test: test-09 done
+[2026-12-08 01:47:13] test: test-10 done
+[2026-12-08 01:48:03] test: test-11 done
+[2026-12-08 01:48:50] test: test-12 done
+[2026-12-08 01:49:37] test: test-13 done
+[2026-12-08 01:50:24] test: test-14 done
+[2026-12-08 01:51:12] test: test-15 done
+[2026-12-08 01:51:58] test: test-16 done
+[2026-12-08 01:52:45] test: test-17 done
+[2026-12-08 01:53:34] test: test-18 done
+[2026-12-08 01:54:20] test: test-19 done
+[2026-12-08 01:55:10] test: test-20 done
+[2026-12-08 01:55:55] test: test-21 done
+[2026-12-08 01:56:40] test: test-22 done
+[2026-12-08 01:57:26] test: test-23 done
+[2026-12-08 01:58:12] test: test-24 done
+[2026-12-08 01:58:58] test: test-25 done
+[2026-12-08 02:04:09] test: done in 1544 s

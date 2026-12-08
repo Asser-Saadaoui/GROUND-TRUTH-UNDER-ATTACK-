@@ -1,219 +1,192 @@
-from datetime import datetime,timezone
-from pathlib import Path
-import numpy as np
-from netCDF4 import Dataset,num2date
-from pyproj import Transformer
-from adapters.dataset import Measurement
-from core.contracts import Location
+"""WegenerNet Level 2 BD (5-minute, daily files) -> virtual-station streams.
 
-def number(v):
-    return None if np.ma.is_masked(v) or not np.isfinite(v) else float(v)
+One pass over the daily NetCDF files keeps a regular grid of pixels (`stride`)
+and stores, per day, the three variables and their QGrid quality values.
+Missing days are filled with NaN so the time axis stays regular (288 steps/day).
+Stations are selected on the training period only: a pixel is kept when every
+variable has QGrid == 0 for at least `min_clean_share` of training steps.
+"""
+from __future__ import annotations
 
-def hours(paths,cells):
-    if not cells or len(cells)>100 or len(set(cells))!=len(cells): raise ValueError('Select 1..100 unique cells')
-    previous=None; grid=None
-    transform=Transformer.from_crs(32633,4326,always_xy=True)
-    for path in sorted(map(Path,paths)):
-        with Dataset(path) as f:
-            t=f['time']; v=f['T_zAvgTerr_HM']
-            if v.dimensions!=('time','Y','X') or v.units!='K' or f['UTM33N'].epsg_code!='EPSG:32633': raise ValueError('Unsupported schema')
-            xy=[]
-            for y,x in cells:
-                if not 0<=y<len(f.dimensions['Y']) or not 0<=x<len(f.dimensions['X']):raise ValueError('Cell outside grid')
-                xy.append((float(f['X'][x]),float(f['Y'][y])))
-            if grid is not None and grid!=xy:raise ValueError('Grid changed')
-            grid=xy
-            locations=[Location(longitude=float(a),latitude=float(b)) for a,b in (transform.transform(*p) for p in xy)]
-            for i in range(len(t)):
-                raw=num2date(t[i],t.units,calendar=t.calendar,only_use_cftime_datetimes=False)
-                dt=datetime(raw.year,raw.month,raw.day,raw.hour,raw.minute,raw.second,tzinfo=timezone.utc)
-                bounds=num2date(f['time_bnds'][i],f['time_bnds'].units,calendar=t.calendar,only_use_cftime_datetimes=False)
-                if (bounds[1]-bounds[0]).total_seconds()!=3600 or bounds[1]!=raw:raise ValueError('Expected end-labelled hourly means')
-                if previous is not None and (dt-previous).total_seconds()!=3600:raise ValueError('Duplicate, overlap or missing hour')
-                previous=dt; batch=[]; evidence=[]
-                for (y,x),loc in zip(cells,locations):
-                    sid=f'wn_grid_y{y}_x{x}'
-                    record=f'{path.name}:T_zAvgTerr_HM:{i}:{y}:{x}'
-                    batch.append(Measurement(sensor_id=sid,observed_at=dt,value=number(v[i,y,x]),unit='K',location=loc,source_id='wegenernet_v8',source_record_id=record))
-                    evidence.append(dict(sensor_id=sid,time=dt.isoformat(),source_record_id=record,interval_start=str(bounds[0]),interval_end=str(bounds[1]),flagged_t_percent=number(f['Flagged_T'][i,y,x])))
-                yield dt,batch,evidence
-
-
-# The legacy hours() temperature adapter remains supported unchanged.
-import hashlib
-import re
-from datetime import timedelta
+import json
+import time
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
+from pathlib import Path
 
-VARIABLES = {
-    'T_zAvgTerr_HM': ('K', 'Flagged_T'),
-    'T_zAvgTerr_HMin': ('K', 'Flagged_T'),
-    'T_zAvgTerr_HMax': ('K', 'Flagged_T'),
-    'RH_HM': ('%', 'Flagged_RH'),
-    'Precip_HS': ('mm', 'Flagged_Precip'),
-}
-HALF_HOURLY_VARIABLES = {k.replace('_HM', '_HHM').replace('_HS', '_HHS'): v for k,v in VARIABLES.items()}
-DIRECTIONS = {'ym': (-1, 0), 'yp': (1, 0), 'xm': (0, -1), 'xp': (0, 1)}
+import numpy as np
+import pandas as pd
+import xarray as xr
 
+from core.utils import ROOT, config, sha256, write_json
 
-def cell_id(cell):
-    return f'wn_grid_y{cell[0]}_x{cell[1]}'
+STEP = np.timedelta64(5, "m")
+STEPS_PER_DAY = 288
 
 
-def parse_cells(path):
-    raw = Path(path).read_bytes()
-    text = raw.decode('utf-16' if raw.startswith((b'\xff\xfe', b'\xfe\xff')) else 'utf-8-sig')
-    cells = []
-    for line in text.splitlines():
-        if not line.strip():
-            continue
-        match = re.fullmatch(r'wn_grid_y(0|[1-9][0-9]*)_x(0|[1-9][0-9]*)', line.strip())
-        if not match:
-            raise ValueError(f'Invalid cell ID: {line!r}')
-        cells.append(tuple(map(int, match.groups())))
-    if not cells or len(cells) > 100 or len(cells) != len(set(cells)):
-        raise ValueError('Select 1..100 unique cells')
-    return cells
+@dataclass
+class StreamData:
+    times: np.ndarray    # interval end (WegenerNet convention)
+    starts: np.ndarray   # interval start
+    values: np.ndarray   # time, site, variable; physical units (T in degC)
+    flags: np.ndarray    # time, site, variable; QGrid (0 = clean)
+    sites: pd.DataFrame
+
+    def slice(self, start, stop):
+        return StreamData(self.times[start:stop], self.starts[start:stop],
+                          self.values[start:stop], self.flags[start:stop], self.sites)
+
+    def with_values(self, values):
+        if values.shape != self.values.shape:
+            raise ValueError("Observable snapshot shape mismatch")
+        return StreamData(self.times, self.starts, values, self.flags, self.sites)
 
 
-def file_digest(path):
-    with Path(path).open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+def _day_of(path):
+    return np.datetime64(Path(path).stem.split("_")[-1], "D")
 
 
-def observation_id(digest, variable, time, y, x):
-    text = f'wegenernet-observation-v1|{digest}|{variable}|{time.isoformat()}|{y}|{x}'
-    return hashlib.sha256(text.encode()).hexdigest()
+def _grid(cfg, path):
+    with xr.open_dataset(path, engine="h5netcdf", decode_times=False) as ds:
+        y, x = np.meshgrid(np.arange(cfg["margin"], ds.sizes["Y"], cfg["stride"]),
+                           np.arange(cfg["margin"], ds.sizes["X"], cfg["stride"]), indexing="ij")
+        yi, xi = y.ravel(), x.ravel()
+        sites = pd.DataFrame({"site_id": [f"grid_y{a:03d}_x{b:03d}" for a, b in zip(yi, xi)],
+                              "y_index": yi, "x_index": xi,
+                              "easting_m": ds.X.values[xi], "northing_m": ds.Y.values[yi]})
+        return sites, ds.X.values.copy(), ds.Y.values.copy()
 
 
-def as_utc(value, interval_seconds=3600):
-    if isinstance(value, str):
-        value = datetime.fromisoformat(value.replace('Z', '+00:00'))
-    if value.tzinfo is None or value.utcoffset() is None:
-        raise ValueError('Explicit timezone required')
-    value = value.astimezone(timezone.utc)
-    if value.timestamp() % interval_seconds:
-        raise ValueError('Cadence-aligned boundaries required')
-    return value
+EPOCH = np.datetime64("2007-01-01T00:00", "m")
+TIME_UNITS = "minutes since 2007-01-01 00:00:00+00"
 
 
-def utc_date(raw):
-    return datetime(raw.year, raw.month, raw.day, raw.hour, raw.minute, raw.second,
-                    getattr(raw,'microsecond',0), tzinfo=timezone.utc)
+def _read_day(args):
+    """Raw integer time axis (one archive file, 2023-03-11, holds corrupt timestamps).
+    Steps are placed on the expected 5-min grid; steps that do not match stay NaN."""
+    path, cfg, yi, xi, grid_x, grid_y = args
+    day = _day_of(path)
+    expected = (day + np.arange(STEPS_PER_DAY) * STEP).astype("datetime64[ns]")
+    with xr.open_dataset(path, engine="h5netcdf", decode_times=False) as ds:
+        if not (np.array_equal(ds.X.values, grid_x) and np.array_equal(ds.Y.values, grid_y)):
+            raise ValueError(f"{path.name}: grid changed")
+        if ds.time.attrs.get("units") != TIME_UNITS:
+            raise ValueError(f"{path.name}: time units {ds.time.attrs.get('units')}")
+        raw = ds.time.values.astype("int64")
+        bnds = ds.time_bnds.values.astype("int64")
+        good = (bnds[:, 1] == raw) & (raw - bnds[:, 0] == 5)
+        idx = (raw - (day - EPOCH).astype("int64")) // 5
+        good &= (idx >= 0) & (idx < STEPS_PER_DAY) & ((raw - (day - EPOCH).astype("int64")) % 5 == 0)
+        n_var = len(cfg["variables"])
+        v = np.full((STEPS_PER_DAY, len(yi), n_var), np.nan, np.float32)
+        q = np.full_like(v, np.nan)
+        rows = np.flatnonzero(good)
+        for j, (name, spec) in enumerate(cfg["variables"].items()):
+            src = ds[spec["source"]]
+            if src.attrs.get("units") != spec["source_units"]:
+                raise ValueError(f"{path.name}: {spec['source']} units {src.attrs.get('units')}")
+            arr = src.values[:, yi, xi].astype("float32")
+            if spec["source_units"] == "K":
+                arr -= np.float32(273.15)
+            v[idx[rows], :, j] = arr[rows]
+            q[idx[rows], :, j] = ds[spec["quality"]].values[:, yi, xi].astype("float32")[rows]
+    bad_steps = STEPS_PER_DAY - len(np.unique(idx[rows]))
+    return path, expected, expected - STEP.astype("timedelta64[ns]"), v, q, bad_steps
 
 
-def decoded_times(f):
-    t = f['time']
-    return [utc_date(v) for v in num2date(t[:], t.units, calendar=t.calendar,
-                                        only_use_cftime_datetimes=False)]
+def extract(config_path="config/data.yaml", force=False, workers=6):
+    cfg = config(config_path)
+    cache = ROOT / cfg["cache"]
+    manifest_path = cache / "manifest.json"
+    if manifest_path.exists() and not force:
+        manifest = json.loads(manifest_path.read_text())
+        if manifest["configuration"] != cfg:
+            raise ValueError("Extraction config changed; use force=True to rebuild")
+        return manifest
+    sources = sorted(ROOT.glob(cfg["source_glob"]))
+    if not sources:
+        raise FileNotFoundError(cfg["source_glob"])
+    cache.mkdir(parents=True, exist_ok=True)
+    begin = time.perf_counter()
+    sites, grid_x, grid_y = _grid(cfg, sources[0])
+    yi, xi = sites.y_index.to_numpy(), sites.x_index.to_numpy()
+
+    present = {_day_of(p): p for p in sources}
+    first, last = min(present), max(present)
+    all_days = np.arange(first, last + 1, dtype="datetime64[D]")
+    missing = [d for d in all_days if d not in present]
+
+    n_var = len(cfg["variables"])
+    train_lo, train_hi = map(np.datetime64, cfg["split"]["train"])
+    clean = np.zeros((len(sites), n_var), dtype=np.int64)
+    train_steps = 0
+    bad_steps = {}
+    records = []
+    jobs = [(p, cfg, yi, xi, grid_x, grid_y) for p in sources]
+    with ProcessPoolExecutor(workers) as pool:
+        for i, (path, times, starts, v, q, bad) in enumerate(pool.map(_read_day, jobs, chunksize=4)):
+            np.savez(cache / f"{_day_of(path)}.npz", times=times, starts=starts, values=v, flags=q)
+            day = _day_of(path)
+            if bad:
+                bad_steps[str(day)] = bad
+            if train_lo <= day < train_hi:
+                ok = np.isfinite(q)
+                clean += (q == 0).sum(0)
+                train_steps += ok[:, 0, 0].sum()
+            records.append({"path": str(path.relative_to(ROOT)), "size": path.stat().st_size})
+            if i % 50 == 0:
+                print(f"{i + 1}/{len(sources)} {path.name}", flush=True)
+
+    share = clean / max(train_steps, 1)
+    sites["clean_share_min"] = share.min(1)
+    for j, name in enumerate(cfg["variables"]):
+        sites[f"clean_share_{name}"] = share[:, j]
+    sites["selected"] = sites.clean_share_min >= cfg["min_clean_share"]
+    sites.to_parquet(cache / "selection.parquet", index=False)
+    manifest = {"schema": 2, "configuration": cfg, "sources": records,
+                "variables": list(cfg["variables"]), "interval_minutes": 5,
+                "first_day": str(first), "last_day": str(last),
+                "missing_days": [str(d) for d in missing],
+                "days_with_bad_steps": bad_steps,
+                "candidate_sites": len(sites), "selected_sites": int(sites.selected.sum()),
+                "training_steps": int(train_steps), "selection_sha256": sha256(cache / "selection.parquet"),
+                "interval_ownership": "interval_end", "spacing_m": cfg["stride"] * 100,
+                "dataset": "WegenerNet Level 2 BD v8.0 2025.1; CC BY 4.0",
+                "extraction_seconds": time.perf_counter() - begin}
+    write_json(manifest_path, manifest)
+    return manifest
 
 
-class GridSource:
-    """Preflight every file; load one hour of spatial fields at a time.
+def load_range(lo, hi, config_path="config/data.yaml", selected_only=True):
+    """Regular 5-min stream for [lo, hi); missing days are NaN rows."""
+    cfg = config(config_path)
+    cache = ROOT / cfg["cache"]
+    manifest = json.loads((cache / "manifest.json").read_text())
+    if cfg != manifest["configuration"]:
+        raise ValueError("Cache configuration mismatch")
+    sites = pd.read_parquet(cache / "selection.parquet")
+    keep = sites.selected.to_numpy() if selected_only else np.ones(len(sites), bool)
+    sites = sites.loc[keep].reset_index(drop=True)
+    lo, hi = np.datetime64(lo, "D"), np.datetime64(hi, "D")
+    days = np.arange(max(lo, np.datetime64(manifest["first_day"])),
+                     min(hi, np.datetime64(manifest["last_day"], "D") + np.timedelta64(1, "D")), dtype="datetime64[D]")
+    n_var = len(cfg["variables"])
+    T, S = len(days) * STEPS_PER_DAY, int(keep.sum())
+    values = np.full((T, S, n_var), np.nan, np.float32)
+    flags = np.full((T, S, n_var), np.nan, np.float32)
+    offsets = np.arange(STEPS_PER_DAY) * STEP
+    times = (days[:, None] + offsets[None]).ravel().astype("datetime64[ns]")
+    for k, day in enumerate(days):
+        p = cache / f"{day}.npz"
+        if p.exists():
+            with np.load(p) as z:
+                sl = slice(k * STEPS_PER_DAY, (k + 1) * STEPS_PER_DAY)
+                values[sl], flags[sl] = z["values"][:, keep], z["flags"][:, keep]
+    return StreamData(times, times - STEP.astype("timedelta64[ns]"), values, flags, sites)
 
-    Date range selects source intervals [start,end): their end labels are
-    start+1h through end inclusive. No observations are invented for warm-up.
-    """
-    def __init__(self, paths, cells, start, end, warmup_hours=168, interval_seconds=3600):
-        if interval_seconds not in (1800,3600):
-            raise ValueError("Supported intervals: 1800 or 3600 seconds")
-        self.interval_seconds = interval_seconds
-        self.variables = HALF_HOURLY_VARIABLES if interval_seconds == 1800 else VARIABLES
-        self.start, self.end = as_utc(start,interval_seconds), as_utc(end,interval_seconds)
-        if self.end <= self.start or not 0 <= warmup_hours <= 8760:
-            raise ValueError('Invalid interval or warm-up')
-        if not cells or len(cells) != len(set(cells)) or len(cells) > 100:
-            raise ValueError('Select 1..100 unique cells')
-        self.cells = sorted(cells)
-        self.files, labels = [], []
-        grid = None
-        paths = list(map(Path, paths))
-        if not paths:
-            raise ValueError('No source files')
-        for path in paths:
-            with Dataset(path) as f:
-                if f['UTM33N'].epsg_code != 'EPSG:32633':
-                    raise ValueError('Unsupported projection')
-                xy = (tuple(map(float, f['Y'][:])), tuple(map(float, f['X'][:])))
-                if grid is not None and grid != xy:
-                    raise ValueError('Grid changed across files')
-                grid = xy
-                if any(np.any(np.diff(axis) <= 0) for axis in xy):
-                    raise ValueError('Expected increasing UTM axes')
-                ny, nx = len(xy[0]), len(xy[1])
-                if any(not (0 <= y < ny and 0 <= x < nx) for y, x in cells):
-                    raise ValueError('Cell outside actual grid')
-                for name, (unit, flag) in self.variables.items():
-                    if f[name].dimensions != ('time','Y','X') or f[name].units != unit:
-                        raise ValueError(f'Unsupported variable schema: {name}')
-                    if f[flag].dimensions != ('time','Y','X') or f[flag].units != '%':
-                        raise ValueError(f'Unsupported flag schema: {flag}')
-                times = decoded_times(f)
-                if any(t.timestamp() % self.interval_seconds for t in times):
-                    raise ValueError('Source timestamps must be hour-aligned UTC' if self.interval_seconds==3600 else 'Source timestamps must be half-hour-aligned UTC')
-                if not times:
-                    raise ValueError('Empty source file')
-                b = f['time_bnds']
-                bounds = num2date(b[:], b.units, calendar=f['time'].calendar,
-                                  only_use_cftime_datetimes=False)
-                for dt, (a, z) in zip(times, bounds):
-                    if utc_date(z) != dt or (z-a).total_seconds() != self.interval_seconds:
-                        raise ValueError('Expected end-labelled cadence intervals')
-                if any((z-a).total_seconds() != self.interval_seconds for a,z in zip(times,times[1:])):
-                    raise ValueError('Non-contiguous or duplicate source intervals')
-                descriptor = dict(path=str(path), sha256=file_digest(path), first=times[0].isoformat(),
-                                  last=times[-1].isoformat(), hours=len(times),
-                                  metadata={n: {a: str(f[n].getncattr(a)) for a in f[n].ncattrs()}
-                                            for n in f.variables})
-                if self.interval_seconds == 1800:
-                    descriptor["intervals"] = descriptor.pop("hours")
-                self.files.append((times, descriptor))
-                labels.extend(times)
-        self.files.sort(key=lambda item:item[0][0])
-        if len(set(labels)) != len(labels):
-            raise ValueError('Overlapping source intervals')
-        labels = sorted(t for t in labels if self.start-timedelta(hours=warmup_hours) < t <= self.end)
-        expected = int((self.end-self.start).total_seconds()//self.interval_seconds)
-        selected = [t for t in labels if self.start < t <= self.end]
-        if len(selected) != expected:
-            raise ValueError(f'Missing target source intervals: expected {expected}, found {len(selected)}')
-        if any((z-a).total_seconds() != self.interval_seconds for a,z in zip(labels,labels[1:])):
-            raise ValueError('Gap inside available warm-up/target data')
-        self.available_warmup = len(labels)-expected
-        self.warmup_hours = warmup_hours
-        self.first = labels[0]
-        self.neighbors = {cell_id(c): {d: cell_id((c[0]+dy,c[1]+dx))
-            for d,(dy,dx) in DIRECTIONS.items()
-            if 0 <= c[0]+dy < ny and 0 <= c[1]+dx < nx} for c in self.cells}
-        self.input_cells = sorted(set(self.cells) | {(y+dy,x+dx) for y,x in self.cells
-            for dy,dx in DIRECTIONS.values() if 0 <= y+dy < ny and 0 <= x+dx < nx})
-        transform = Transformer.from_crs(32633,4326,always_xy=True)
-        self.locations = {}
-        for y,x in self.input_cells:
-            lon,lat = transform.transform(xy[1][x],xy[0][y])
-            self.locations[cell_id((y,x))] = Location(longitude=float(lon),latitude=float(lat))
-        self.grid = dict(shape=[ny,nx], epsg=32633,
-                         x_spacing_m=sorted(set(np.diff(xy[1]))), y_spacing_m=sorted(set(np.diff(xy[0]))))
 
-    def hours(self):
-        for times, descriptor in self.files:
-            with Dataset(descriptor['path']) as f:
-                for i, dt in enumerate(times):
-                    if not self.first <= dt <= self.end:
-                        continue
-                    # A few MB per hour, independent of number of months supplied.
-                    arrays = {n:f[n][i,:,:] for n in (*self.variables, 'Flagged_T','Flagged_RH','Flagged_Precip')}
-                    samples, evidence = [], []
-                    for y,x in self.input_cells:
-                        sid = cell_id((y,x))
-                        for name,(unit,flag) in self.variables.items():
-                            oid = observation_id(descriptor['sha256'], name, dt, y, x)
-                            sample = Measurement(sensor_id=sid, observed_at=dt, quantity=name,
-                                value=number(arrays[name][y,x]),unit=unit,location=self.locations[sid],
-                                source_id='wegenernet_v8',source_record_id=oid)
-                            samples.append(sample)
-                            evidence.append(dict(observation_id=oid,source_id=sample.source_id,
-                                file_sha256=descriptor['sha256'],variable=name,time_index=i,y=y,x=x,
-                                timestamp=dt.isoformat(),sensor_id=sid,raw_value=sample.value,unit=unit,
-                                flag_field=flag,flag_percent=number(arrays[flag][y,x])))
-                    yield dt,samples,evidence
+def load_partition(partition, config_path="config/data.yaml"):
+    cfg = config(config_path)
+    if partition not in cfg["split"]:
+        raise ValueError(f"Unknown partition {partition}")
+    return load_range(*cfg["split"][partition], config_path=config_path)

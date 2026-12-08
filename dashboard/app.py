@@ -1,6 +1,6 @@
 """Layer 4 analyst dashboard: FastAPI, server-rendered HTML/CSS and inline SVG charts.
 
-    python -m dashboard.app --db local/layer4-demo.sqlite3        # http://127.0.0.1:8000
+    python -m dashboard.app --db local/demo-audit-log.sqlite3        # http://127.0.0.1:8000
     uvicorn dashboard.app:app                                     # path from CIS_AUDIT_DB
 
 It reads the hash-chained Layer 4 audit log. Its only write is an analyst release request, appended as
@@ -49,7 +49,10 @@ STATE_RANK = {"quarantined": 0, "suspicious": 1, "trusted": 2}
 # dashboard does not load the detector stack).
 PROVENANCE_FAILURES = frozenset({"bad_signature", "revoked_key", "replay", "out_of_window", "chain_anomaly"})
 DECISION_COLUMNS = "seq, ts, sensor_id, payload"
-RANGES = {"12h": 24, "24h": 48, "48h": 96, "all": None}          # in 30-minute ticks
+TICK_MINUTES = 5                                                 # Layer 4 decides every 5 minutes
+TICKS_PER_HOUR = 60 // TICK_MINUTES
+DAY = 24 * TICKS_PER_HOUR
+RANGES = {"12h": 12 * TICKS_PER_HOUR, "24h": DAY, "48h": 2 * DAY, "all": None}
 SORTS = {"severity": "worst first", "trust": "lowest trust", "alerts": "most alerts", "sensor": "sensor id"}
 RELEASE_KINDS = ["analyst_release", "analyst_release_applied", "analyst_release_ignored"]
 _CELL = re.compile(r"^(?:wn_)?grid_y0*(\d+)_x0*(\d+)$")
@@ -60,11 +63,11 @@ OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">Open
 @dataclass(frozen=True)
 class Thresholds:
     """The Layer 4 thresholds shown next to the counts (``TrustPolicy`` values)."""
-    short_window: int = 12
-    suspicious_alerts: int = 3
-    long_window: int = 24
-    quarantine_alerts: int = 6
-    provenance_window: int = 4
+    short_window: int = 36
+    suspicious_alerts: int = 2
+    long_window: int = 288
+    quarantine_alerts: int = 18
+    provenance_window: int = 24
     provenance_quarantine_failures: int = 3
 
     @classmethod
@@ -78,7 +81,7 @@ class Thresholds:
         return cls(**{k: getattr(policy, k) for k in cls.__dataclass_fields__})
 
     def hours(self, ticks):
-        return f"{ticks / 2:g} h"
+        return f"{ticks / TICKS_PER_HOUR:g} h"
 
 
 def asset(path):
@@ -236,7 +239,7 @@ class AuditReader:
         return self._memo("funnel", lambda: {k: int(v or 0) for k, v in zip(names, self._query(sql)[0])})
 
     def alerts_by_variable(self):
-        """``{variable: [alerts, sensors]}``: Layer 3 alerts per detector variable over the whole log."""
+        """``{variable: [alerts, sensors]}``: Layer 3 alerts per variable over the whole log."""
         sql = """SELECT json_extract(value, '$.variable'), COUNT(*), COUNT(DISTINCT sensor_id)
                  FROM audit_log, json_each(payload, '$.evidence')
                  WHERE kind = 'trust_decision' AND instr(payload, '"alert":true') > 0
@@ -526,7 +529,7 @@ def sparkline(values, width=96, height=22):
 def grid_map(latest):
     """One cell per grid sensor (x right, y down), coloured by state; trusted cells fade with lower trust.
 
-    Columns and rows are the distinct x and y indices in order, so sparse index grids (the detector's sites
+    Columns and rows are the distinct x and y indices in order, so sparse index grids (the stations'
     are 15 indices apart) are drawn compactly; a missing sensor leaves an empty cell.
     """
     cells = {grid_cell(d["sensor_id"]): d for d in latest if grid_cell(d["sensor_id"])}
@@ -582,9 +585,9 @@ NAV_GROUPS = [("Monitor", [("/", "Overview", "overview"), ("/sensors", "Sensors"
                                ("/suspicious", "Authentic but suspicious", "suspicious"),
                                ("/release", "Analyst release", "release")]),
               ("Evidence", [("/audit", "Audit log", "audit")])]
-TREND_RANGES = {"24h": 48, "48h": 96, "7d": 336, "all": None}         # in 30-minute ticks
+TREND_RANGES = {"24h": DAY, "48h": 2 * DAY, "7d": 7 * DAY, "all": None}
 TREND_METRICS = {"held": "Held", "alerts": "Alerts", "trust": "Trust"}
-VARIABLE_LABELS = {"temperature_c": "Temperature", "relative_humidity_pct": "Humidity", "precip_mm_30min": "Precipitation"}
+VARIABLE_LABELS = {"temperature_c": "Temperature", "relative_humidity_pct": "Humidity", "precip_mm_5min": "Precipitation"}
 RING_COLOURS = ("#2b7a66", "#e0873a", "#3b6fd1", "#d4a024", "#8a63c9")
 
 
@@ -598,8 +601,8 @@ def _when(ts):
 
 
 def interval_day(ts):
-    """Calendar day (UTC) of the 30-minute interval that ends at label ``ts``: midnight belongs to the day before."""
-    return (_when(ts) - timedelta(minutes=30)).date()
+    """Calendar day (UTC) of the 5-minute interval that ends at label ``ts``: midnight belongs to the day before."""
+    return (_when(ts) - timedelta(minutes=TICK_MINUTES)).date()
 
 
 def ago(ts, now):
@@ -780,7 +783,7 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
     """``tiles``: basemap tile URL template for /map (default ``CIS_MAP_TILES``, else OpenStreetMap;
     ``"off"`` or empty disables the basemap, so the browser makes no request outside this server).
     ``network``: CSV of the monitored grid sensors drawn on the map even before Layer 4 decides on them
-    (default ``CIS_MAP_NETWORK``, else ``config/network_sites.csv``). ``stations``: the WegenerNet
+    (default ``CIS_MAP_NETWORK``, else ``config/stations.csv``). ``stations``: the WegenerNet
     ``stations.geojson`` shown as the weather-station layer (default ``CIS_STATIONS_GEOJSON``, else
     ``data/raw/wegenernet/stations.geojson``; optional)."""
     network_ids = load_network(network or os.environ.get("CIS_MAP_NETWORK") or NETWORK_CSV)
@@ -844,7 +847,7 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
 <body{data}><div class="frame">{sidebar(active)}<div class="content">
 <header class="topbar">{search}<div class="status">{pill}{live}</div>
 <div class="who"><span class="avatar" aria-hidden="true">AN</span><span>Analyst<small>Layer 4 console</small></span></div></header>
-<main class="sheet">{chain_banner(chain)}{demo_banner()}{body}</main>
+<main class="sheet">{chain_banner(chain)}{network_banner()}{demo_banner()}{body}</main>
 <footer>Layer 4 · reads the hash-chained audit log{f" · refreshes every {refresh}s" if refresh else ""}</footer>
 </div></div></body></html>""", headers={"Cache-Control": "no-cache"})
 
@@ -852,7 +855,7 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
         return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>No audit log · Layer 4</title>
 <link rel="stylesheet" href="{asset("style.css")}"></head><body><header><div class="brand"><h1>Sensor trust and response</h1></div></header>
 <main><div class="banner error">Audit log not found: <span class="mono">{e(reader.path)}</span></div>
-<p>Build the demo log with <span class="mono">python -m scripts.demo_layer4</span>.</p></main></body></html>""")
+<p>Build the demo log with <span class="mono">python -m scripts.demo_end_to_end</span>.</p></main></body></html>""")
 
     def chain_banner(chain):
         if not chain.ok:
@@ -867,10 +870,42 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
         return ""
 
     def demo_banner():
-        if reader.has_kind("demo_notice"):
-            return ('<div class="banner info">Demo data: Layer 1 is the real signer and verifier; '
-                    "the Layer 3 rows are a synthetic stand-in.</div>")
-        return ""
+        notes = reader.events(["demo_notice"], limit=1)
+        if not notes:
+            return ""
+        n = notes[0]
+        attacks = "".join(f'<li><span class="mono">{e(s)}</span>: {e(a)}</li>' for s, a in n.get("attacks", {}).items())
+        return (f'<div class="banner info">Demo: {e(n.get("data", ""))}. Layer 1: {e(n.get("layer1", ""))}. '
+                f'Layer 3: {e(n.get("layer3", ""))}.<ul>{attacks}</ul></div>')
+
+    def network_banner():
+        """Network-check alarms (Layer 3 compares the whole network with GeoSphere stations): open ones first."""
+        open_, seen = [], set()
+        for x in reader.events(["network_alarm"], limit=200):
+            v = x.get("variable")
+            if v in seen:
+                continue
+            seen.add(v)
+            if x.get("state") == "start":
+                open_.append(x)
+        if not open_:
+            return ""
+        items = "".join(f'<li><strong>{e(VARIABLE_LABELS.get(x["variable"], x["variable"]))}</strong> since '
+                        f'{short_ts(x["ts"])} UTC</li>' for x in open_)
+        return ('<div class="banner error"><strong>Network check alarm.</strong> The whole network disagrees with the '
+                "independent GeoSphere stations, so these variables are withheld at every sensor. No single sensor is "
+                f"blamed.<ul>{items}</ul></div>")
+
+    def layer3_evidence(sensor_id):
+        alerts = [x for x in reader.events(["layer3_alert"], limit=20000) if x["sensor_id"] == sensor_id][:100]
+        if not alerts:
+            return ""
+        rows = [[short_ts(x["ts"]), e(x.get("variable", "")),
+                 e(f'{x["p_value"]:.1e}' if x.get("p_value") is not None else ""), e(x.get("strongest_family") or ""),
+                 e(", ".join(f"{k} {v:+.1f}" for k, v in (x.get("top_evidence") or {}).items()))] for x in alerts]
+        return ("<h2>Layer 3 evidence (latest 100 alerts)</h2><p class=\"hint\">The detector's strongest features for each "
+                "alert (robust z-scores) and the evidence family they belong to: temporal, spatial or physics.</p>"
+                + table(["time", "variable", "p-value", "evidence family", "strongest evidence"], rows))
 
     def page_head(title, lede):
         return f'<div class="page-head"><div><h1>{e(title)}</h1><p>{lede}</p></div></div>'
@@ -901,7 +936,7 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
         avg, acc = [], []
         for v in values:                                       # trailing 24 h mean
             acc.append(v or 0)
-            acc = acc[-48:]
+            acc = acc[-DAY:]
             avg.append(sum(acc) / len(acc))
         chart = area_chart([r["ts"] for r in rows], values, avg, fixed_max=1.0 if metric == "trust" else None)
         link = lambda **kw: "?" + e(urlencode({"range": range_, "metric": metric, **kw})) + "#trend"         # noqa: E731
@@ -910,7 +945,7 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
         ranges = "".join(f'<a class="seg {"on" if r == range_ else ""}" href="{link(range=r)}">{e(r)}</a>' for r in TREND_RANGES)
         peak = max(rows, key=lambda r: (r["suspicious"] or 0) + (r["quarantined"] or 0))
         peak_n = (peak["suspicious"] or 0) + (peak["quarantined"] or 0)
-        stats = [("Ticks", f"{len(rows):,}", f"{len(rows) / 48:.1f} days"),
+        stats = [("Ticks", f"{len(rows):,}", f"{len(rows) / DAY:.1f} days"),
                  ("Decisions", compact(sum(r["sensors"] for r in rows)), "trust decisions"),
                  ("Alerted", f"{sum(r['alerted'] or 0 for r in rows):,}", "decisions with an alert"),
                  ("Peak held", f"{peak_n}", f"{short_ts(peak['ts'])} UTC" if peak_n else "none")]
@@ -938,7 +973,7 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
                     f'<span class="state-pill {tone}"><i></i>{text}</span>', cls="gauge-card")
 
     def kpi_row(latest, series, chain):
-        day = 48
+        day = DAY
         last, prev, tail = series[-day:], series[-2 * day:-day], series[-4 * day:]
         trusted_now = sum(1 for d in latest if d.get("state") == "trusted")
         trusted_before = series[-day - 1]["trusted"] if len(series) > day else None
@@ -966,8 +1001,8 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
     def action_row(latest, series, chain):
         held = sum(1 for d in latest if d.get("state") != "trusted")
         awaiting = sum(1 for d in latest if d.get("state") == "quarantined" and d.get("cause") == "provenance")
-        alerts = sum(r["alerted"] or 0 for r in series[-48:])
-        fails = sum(r["l1_failures"] or 0 for r in series[-48:])
+        alerts = sum(r["alerted"] or 0 for r in series[-DAY:])
+        fails = sum(r["l1_failures"] or 0 for r in series[-DAY:])
         actions = [("suspicious", "orange", "Review suspicious sensors", f"{held} held · {alerts} alerts in 24 h", "/suspicious"),
                    ("release", "green", "Release queue", f"{awaiting} awaiting an analyst", "/release"),
                    ("map", "blue", "Open the sensor map", f"{len(latest)} blocks of 1.5 km", "/map"),
@@ -1013,7 +1048,7 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
         items = "".join(
             f'<li><div class="watch-head">{sensor_link(r["sensor_id"])}{badge(current.get(r["sensor_id"], {}).get("state", "trusted"))}</div>'
             f'<div class="progress {"quarantined" if r["quarantined"] else "suspicious"}"><span style="width:{r["held"] / top * 100:.0f}%"></span></div>'
-            f'<small>held {r["held"] / 2:g} h · quarantined {r["quarantined"] / 2:g} h · last {short_ts(r["last"])}</small></li>'
+            f'<small>held {round(r["held"] / TICKS_PER_HOUR, 1):g} h · quarantined {round(r["quarantined"] / TICKS_PER_HOUR, 1):g} h · last {short_ts(r["last"])}</small></li>'
             for r in rows)
         return card("Watchlist", "Sensors held longest over the whole log", f'<ul class="watch">{items}</ul>',
                     round_link("/sensors", "all sensors"))
@@ -1025,7 +1060,8 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
             items.append((d["ts"], d.get("state"), d["sensor_id"],
                           f'{badge(d.get("previous_state"))}<span class="to">→</span>{badge(d.get("state"))}'))
         for x in reader.events(["provenance_event", *RELEASE_KINDS], limit=limit):
-            text = (f'Layer 1 rejected {e(x.get("quantity"))}: {e(x.get("status"))}' if x["kind"] == "provenance_event"
+            verb = "rejected" if x.get("status") in PROVENANCE_FAILURES | {"unknown_sensor", "malformed"} else "noted"
+            text = (f'Layer 1 {verb} {e(x.get("quantity"))}: {e(x.get("status"))}' if x["kind"] == "provenance_event"
                     else f'{e(x["kind"].replace("_", " "))} by {e(x.get("analyst", "")) or "—"}')
             items.append((x["ts"], "quarantined" if x["kind"] == "provenance_event" else "trusted", x.get("sensor_id"), text))
         items.sort(key=lambda i: str(i[0]), reverse=True)
@@ -1228,7 +1264,8 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
                 f'{chips({"range": range}, "range", range if range in RANGES else "all", list(RANGES))}</div>'
                 + why + "<h2>Signals</h2>" + legend() + "".join(charts)
                 + "<h2>Trust state</h2>" + state_legend() + f'<div class="chart">{state_chart(window, state_frame)}</div>'
-                "<h2>Decisions (latest 200)</h2>" + table(["time", "state", "category", "actions", "explanation"], rows))
+                + layer3_evidence(sensor_id)
+                + "<h2>Decisions (latest 200)</h2>" + table(["time", "state", "category", "actions", "explanation"], rows))
         return render(sensor_id, "", body, chain=chain)
 
     # ------------------------------------------------------------------------------------- map
@@ -1312,7 +1349,8 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
                 f'</label><label>Status<select name="status">{options(["", *statuses], status)}</select></label>'
                 '<button type="submit">Apply</button></form>')
         body = (page_head("Provenance failures", "Layer 1 rejected these messages (bad signature, replay, revoked key, out of "
-                          "window, chain anomaly, unknown sensor, malformed). A rejected value is never released. One failure "
+                          "window, chain anomaly, unknown sensor, malformed) and noted gaps in a station's sequence. A rejected value is never "
+                          "released; a gap is noted, not counted. One failure "
                           f"flags the sensor; {limits.provenance_quarantine_failures} within "
                           f"{limits.hours(limits.provenance_window)}, or one together with a Layer 3 alert, quarantine it.")
                 + '<section class="card-x">'
@@ -1339,7 +1377,7 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
                 for d in decisions]
         form = (f'<form class="filters" method="get"><label>Sensor<input name="sensor" value="{e(sensor)}" placeholder="search id">'
                 f'</label><label>Variable<select name="variable">'
-                f'{options(["", "temperature_c", "relative_humidity_pct", "precip_mm_30min"], variable)}</select></label>'
+                f'{options(["", "temperature_c", "relative_humidity_pct", "precip_mm_5min"], variable)}</select></label>'
                 '<button type="submit">Apply</button></form>')
         body = (page_head("Authentic but suspicious", "Valid signature but Layer 3 alerted: possible physical spoofing or a "
                           "compromised node with valid keys.")
@@ -1476,14 +1514,14 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
     return app
 
 
-app = create_app(os.environ.get("CIS_AUDIT_DB", ROOT / "local/layer4-demo.sqlite3"),
+app = create_app(os.environ.get("CIS_AUDIT_DB", ROOT / "local/demo-audit-log.sqlite3"),
                  os.environ.get("CIS_RELEASE_TOKEN") or None)
 
 
 def main(argv=None):
     import uvicorn
     parser = argparse.ArgumentParser(description="Layer 4 analyst dashboard")
-    parser.add_argument("--db", default=os.environ.get("CIS_AUDIT_DB", str(ROOT / "local/layer4-demo.sqlite3")))
+    parser.add_argument("--db", default=os.environ.get("CIS_AUDIT_DB", str(ROOT / "local/demo-audit-log.sqlite3")))
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)

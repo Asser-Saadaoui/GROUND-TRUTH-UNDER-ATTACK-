@@ -1,13 +1,13 @@
 """Build the record-level (category B/C) suite: a signed stream with labelled L1 faults.
 
-    uv run python -m attacks.build_records --signer <module>:<function>
+    python -m attacks.build_records --signer <module>:<function>
 
 ``--signer`` is the teammates' real L1 signer, ``sign(record_without_signature: dict, prev_hash: str)
--> dict`` returning the full signed record. The stream is 5 stations x 1 day of 5-min
-``air_temperature`` from ``data/clean/`` (one record per station per step, time-major, sensor id =
-station id, per-sensor ``seq`` and hash chain). Seven faults, one per transform in
-``attacks.records``, are placed at seeded, well-separated positions and written to
-``data/suites/records_bc/records.jsonl`` (one record per line, in arrival order) and
+-> dict`` returning the full signed record. The stream is 5 stations x 1 day of 5-min temperature
+(degC) from the extraction cache (``adapters.wegenernet.load_range``; one record per station per
+step, time-major, sensor id = station id, per-sensor ``seq`` and hash chain). Seven faults, one per
+transform in ``attacks.records``, are placed at seeded, well-separated positions and written to
+``data/records_bc/records.jsonl`` (one record per line, in arrival order) and
 ``labels.parquet`` (``idx, fault, expected_status, stage``; ``idx`` = 0-based line of records.jsonl).
 Everything else in the stream is clean and unlabelled.
 """
@@ -20,15 +20,14 @@ import json
 import random
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from attacks.records import apply_faults, build_signed_stream
 
 ROOT = Path(__file__).resolve().parents[1]
-CLEAN_TABLE = ROOT / "data" / "clean" / "air_temperature.parquet"
-OUT_DIR = ROOT / "data" / "suites" / "records_bc"
+OUT_DIR = ROOT / "data" / "records_bc"
 UNIT = "degC"
-EXCLUDED_STATIONS = {"18"}
 FAKE_SENSOR = "unregistered-sensor-001"
 # One slot per fault, assigned to ascending stream positions in this order.
 FAULT_ORDER = (
@@ -45,20 +44,21 @@ def load_signer(spec: str):
     return getattr(importlib.import_module(module), func)
 
 
-def load_readings(table: Path, stations: list[str] | None, day: str) -> list[dict]:
-    """5-min readings of one UTC day, time-major (all stations for a step, then the next step)."""
-    values = pd.read_parquet(table)
-    columns = stations or sorted((c for c in values.columns if c not in EXCLUDED_STATIONS), key=int)[:5]
-    start = pd.Timestamp(day, tz="UTC")
-    window = values.loc[(values.index >= start) & (values.index < start + pd.Timedelta(days=1)), columns]
+def load_readings(stations: list[str] | None, day: str) -> list[dict]:
+    """5-min temperatures of one UTC day file, time-major (all stations for a step, then the next)."""
+    from adapters.wegenernet import load_range
+    d = np.datetime64(day, "D")
+    data = load_range(d, d + 1)
+    ids = list(data.sites.site_id)
+    columns = stations or ids[:5]
+    index = [ids.index(s) for s in columns]
     readings = []
-    for ts, row in window.iterrows():
-        stamp = ts.strftime("%Y-%m-%dT%H:%M:%SZ")
-        for station in columns:
-            if pd.notna(row[station]):
-                readings.append(
-                    {"sensor_id": str(station), "timestamp": stamp, "value": round(float(row[station]), 3), "unit": UNIT}
-                )
+    for t, end in enumerate(data.times):
+        stamp = pd.Timestamp(end).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for station, i in zip(columns, index):
+            value = data.values[t, i, 0]
+            if np.isfinite(value):
+                readings.append({"sensor_id": station, "timestamp": stamp, "value": round(float(value), 3), "unit": UNIT})
     return readings
 
 
@@ -95,8 +95,8 @@ def make_plan(records: list[dict], seed: int) -> list[tuple[str, dict]]:
     return [(name, kwargs[name](slot)) for name, slot in sorted(by_fault.items(), key=lambda kv: -kv[1])]
 
 
-def build(signer, table: Path, out_dir: Path, stations: list[str] | None, day: str, seed: int):
-    readings = load_readings(table, stations, day)
+def build(signer, out_dir: Path, stations: list[str] | None, day: str, seed: int):
+    readings = load_readings(stations, day)
     clean = build_signed_stream(readings, signer)
     records, labels = apply_faults(clean, make_plan(clean, seed))
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -112,14 +112,13 @@ def build(signer, table: Path, out_dir: Path, stations: list[str] | None, day: s
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--signer", required=True, help="module:function, the L1 signer")
-    ap.add_argument("--table", type=Path, default=CLEAN_TABLE, help="clean air_temperature parquet")
     ap.add_argument("--out", type=Path, default=OUT_DIR)
-    ap.add_argument("--stations", help="comma-separated station ids (default: first 5 by id, minus 18)")
+    ap.add_argument("--stations", help="comma-separated station ids (default: the first 5 stations)")
     ap.add_argument("--day", default="2024-06-15", help="UTC day, YYYY-MM-DD")
     ap.add_argument("--seed", type=int, default=2026, help="fault placement seed")
     args = ap.parse_args(argv)
     stations = args.stations.split(",") if args.stations else None
-    records, labels = build(load_signer(args.signer), args.table, args.out, stations, args.day, args.seed)
+    records, labels = build(load_signer(args.signer), args.out, stations, args.day, args.seed)
     print(f"{len(records)} records, {len(labels)} labelled -> {args.out}")
     print(labels.to_string(index=False))
     return 0

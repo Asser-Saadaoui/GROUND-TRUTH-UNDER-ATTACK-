@@ -1,98 +1,160 @@
 # Project structure
 
-What every folder is for. The system has four layers that run in one Python process:
+What every folder is for. The four layers run in one Python process, on one data path: the 5-minute
+readings of 155 WegenerNet stations, with the same station id from Layer 1 to Layer 4.
 
 ```
-sensor ──signed record──▶ L1 provenance ──verdict──▶ L2 processing ──features──▶ L3 detector ──alerts──▶ L4 trust & response
-         (Ed25519, MQTT/TLS)  core/provenance         core/processing           core/detection          core/response
-                                    └──────────────────────── verdicts (all statuses) ─────────────────────────▲
+station ──signed record──▶ L1 provenance ──verdict──▶ L2 processing ──5-min windows──▶ L3 detection ──p-values, alerts──▶ L4 response
+          (Ed25519, MQTT/TLS)  core/provenance          core/processing                 core/detection                    core/response + dashboard
+                                     └───────────────────────── every verdict, including rejections ──────────────────────▲
 ```
 
-To test the model as a jury member, read **[jury-guide.md](jury-guide.md)**.
+To test the system as a jury member, read **[jury-guide.md](jury-guide.md)**.
+
+```
+core/            the four layers, one package each, and the contracts between them
+  provenance/      Layer 1: signing, verification, key registry, hash chain
+  processing/      Layer 2: validation, 5-minute windows, features
+  detection/       Layer 3: the anomaly detector (training stages, live scorer, run-time detector)
+  response/        Layer 4: trust states, actions, value release, audit log
+dashboard/       Layer 4 analyst dashboard (web)
+adapters/        data sources and transport: WegenerNet files, MQTT/TLS, replay, exports
+attacks/         attacks on Layer 1 (record faults) and signed-stream experiments
+evaluation/      measurement tools: Layer 4 thresholds, crypto and transport benchmarks, metrics
+scripts/         command-line tools: demos, training helpers, provisioning, MQTT programs
+tests/           the test suite (python -m pytest)
+notebooks/       executed notebooks: data quality, station EDA, detector training and results
+config/          settings: data, detector, stations, Layer 2 policy example
+docs/            documentation (this file)
+reports/         every measured result the documentation quotes
+```
 
 ## Top level
 
 | Path | Purpose |
 |---|---|
 | `README.md` | Entry point: overview, headline results, quick start, links to every layer |
-| `GUIDE.md` | Plain-language tour of the attack-scenario and evaluation suite |
-| `pyproject.toml` | Package definition and pytest settings (`tests/` is the default test folder) |
-| `requirements.txt` | Hash-pinned core dependencies (Layers 1–2, tests): `pip install --require-hashes -r requirements.txt` |
-| `requirements-detector.txt` | Layer 3 detector dependencies (scikit-learn, xarray, …) and matplotlib |
+| `pyproject.toml` | Package definition (`ground-truth-under-attack`) and pytest settings |
+| `requirements.txt` | Hash-pinned core dependencies (Layers 1, 2 and 4, tests): `pip install --require-hashes -r requirements.txt` |
+| `requirements-detector.txt` | Layer 3 dependencies: scikit-learn, xarray, pyarrow, matplotlib, notebook tools |
 | `requirements-dashboard.txt` | Layer 4 dashboard (FastAPI, uvicorn; httpx for its tests) |
-| `requirements-wegenernet.txt` | NetCDF and projection libraries for the WegenerNet Layer 1–2 export |
+| `requirements-wegenernet.txt` | NetCDF and projection libraries for the station export and its independent validator |
 | `requirements.in` | Unpinned source list behind `requirements.txt` |
-| `uv.lock` | Lock file used by the attack-scenario suite's `uv` workflow |
-| `sensor.py` | Multi-sensor Layer 1a simulator: signs readings and publishes them over MQTT/TLS |
-| `generate_keys.py` | Creates encrypted Ed25519 sensor keys in a new folder (never overwrites) |
-| `benchmark.py` | Measures signing, verification and processing cost (optionally over a real broker) |
-| `stability.py` | Soak test: three sensors over mutual TLS with injected failures and recovery |
-| `attack_test.py` | Entry point for the controlled Layer 1 security demonstration |
 
-## `core/` — the four layers
+## `core/`: the four layers
 
 | Path | Purpose |
 |---|---|
 | `core/contracts.py` | Typed data contracts passed between layers: `SignedReading`, `VerifiedReading`, `ProcessedReading`, `FeatureWindow`, `TrustDecision`, `VariableEvidence` |
 | `core/pipeline.py` | Wiring: `ProvenancePipeline` sends every Layer 1 verdict to Layer 4 (and eligible ones to Layer 2); `WindowPipeline` sends FeatureWindows to Layer 3 |
+| `core/utils.py` | Repository root, YAML config, SHA-256, JSON output |
 | `core/local_config.py`, `core/secure_files.py` | Local provisioning manifest; files created with restrictive permissions |
-| **`core/provenance/`** | **Layer 1 — provenance.** `signer.py` signs each reading (Ed25519, sequence number, hash of the previous record); `verifier.py` checks signature, sequence, time window and hash chain and returns a status (`valid`, `bad_signature`, `replay`, `gap`, …); `keyregistry.py` holds trusted sensor keys (rotation, revocation); `codec.py` is the canonical CBOR wire format; `state.py`, `replay_protection.py`, `recovery.py`, `keys.py`, `pki.py` handle durable sequence state, time policy, retained bytes, key storage and the local TLS CA |
-| **`core/processing/`** | **Layer 2 — signal processing.** `validator.py` checks units and physical meaning after verification; `engine.py` and `alignment.py` build fixed UTC windows; `features.py` and `hourly.py` compute rolling, spatial (neighbour) and quality features into a `FeatureWindow`; `references.py` matches external reference data when available; `journal.py` reads the verifier's evidence; `policy.py` holds the processing settings |
-| **`core/detection/`** | **Layer 3 — the false-data detector.** `data.py` turns the NetCDF files into a compact cache and 14-day episodes; `features.py` computes 37 causal features per reading; `model.py` holds the Extra Trees models, calibration, alert rule and the `Detector` class; `attacks.py` generates the synthetic attacks used for training and testing; `metrics.py` computes precision, recall and false-alarm episodes; `pipeline.py` runs everything (`python -m core.detection.pipeline`); `adapter.py` converts Layer 2 output into detector input |
-| `core/docs/` | Layer 3 documentation: `README.md` (full detector description), `detector_walkthrough.ipynb` (step-by-step notebook), `data_and_threat_model.md`, `layer3_specification.docx`, `figures/` (with `make_figures.py`) |
-| `core/results/` | The reference results of the detector (2023 model selection, 2024 evaluation) cited in the documentation |
-| **`core/response/`** | **Layer 4 — trust and response.** `trust.py` turns Layer 1 verdicts and Layer 3 alerts into a sensor state (trusted / suspicious / quarantined), actions (flag, quarantine, impute, notify) and released values; `auditlog.py` is the append-only, hash-chained SQLite audit log |
-| `core/tests/` | Tests for Layers 3 and 4 and the dashboard (`python -m pytest core/tests`) |
-| `artifacts/` (repository root) | **The trained Layer 3 model**, shipped in git: feature extractor, Extra Trees models, calibration and the frozen alert `policy.json` (with the SHA-256 of each file). `python -m core.detection.pipeline --force` retrains it |
+| **`core/provenance/`** | **Layer 1: provenance.** `signer.py` signs each reading (Ed25519, sequence number, hash of the previous record); `verifier.py` checks signature, sequence, time window and hash chain and returns a status (`valid`, `bad_signature`, `replay`, `gap`, …); `keyregistry.py` holds trusted sensor keys (rotation, revocation); `codec.py` is the canonical CBOR wire format; `state.py`, `replay_protection.py`, `recovery.py`, `keys.py`, `pki.py` handle durable sequence state, time policy, retained bytes, key storage and the local TLS CA |
+| **`core/processing/`** | **Layer 2: signal processing.** `stations.py` (`StationEngine`) validates each 5-minute interval of the 155 stations and builds one FeatureWindow per station: temporal features (changes, runs, 1-h / 6-h spread, 24-h mean), spatial features against its 6 nearest stations, and the QGrid quality value; `validator.py` checks units and physical meaning after verification; `engine.py`, `alignment.py`, `features.py` are the generic window engine; `references.py` matches external reference data; `journal.py` reads the verifier's evidence; `policy.py` holds the processing settings |
+| **`core/detection/`** | **Layer 3: detection.** Design and results: [layer3-detection.md](layer3-detection.md). Modules below |
+| **`core/response/`** | **Layer 4: trust and response.** `trust.py` turns Layer 1 verdicts and Layer 3 alerts into a station state (trusted / suspicious / quarantined), actions (flag, quarantine, impute, notify) and released values (a network-check alarm withholds the variable everywhere without blaming a station); `auditlog.py` is the append-only, hash-chained SQLite audit log with an HMAC head anchor; `state.py` keeps the engine state across restarts; `geo.py` places the stations on the map |
+
+### `core/detection/`
+
+| Module | Purpose |
+|---|---|
+| `stages.py` | Training and evaluation, reference to test (`python -m core.detection.stages all`); a stage is skipped while the hash of its code, the loader and the config is unchanged; `freeze` writes the manifest the test stage checks |
+| `data.py`, `common.py` | Splits (train 2022, calibration and validation alternating two-week blocks of 2023, test 2024), 14-day episodes, paths, config |
+| `reference.py`, `features.py`, `ops.py` | What is learned from nominal 2022 data (neighbours, kriging covariance, disc scan, climatology, scales) and the 47 causal features built on it |
+| `attacks.py` | The false-data attacks the detector is trained and tested on: 17 families |
+| `models.py`, `calibration.py`, `decision.py`, `metrics.py` | Models per variable, empirical p-values (pooled, seasonal, rolling), alert rules, scoring |
+| `network_check.py` | Network check against the GeoSphere TAWES stations (catches a shift of the whole network) |
+| `live.py` | `LiveScorer`: scores one snapshot every 5 minutes with the frozen rule, identical to batch scoring |
+| `detector.py` | Run time: `Snapshot` turns one interval of Layer 2 output into the detector's arrays (only readings Layer 1 verified and Layer 2 accepted); `Detector` scores it and returns the Layer 4 rows `time, site_id, variable, p_value, alert, station_alert, network_alarm` |
 
 ## Other code
 
 | Path | Purpose |
 |---|---|
-| `adapters/` | Input/output boundaries: `live_mqtt.py` and `mqtt_transport.py` (mutual-TLS MQTT), `replay.py` (offline replay of recorded wire bytes through the real code), `wegenernet.py` (reads WegenerNet NetCDF grids for Layers 1–2), `feature_export.py` (writes FeatureWindows to CSV/JSONL), `dataset.py`, `reconnect.py` |
-| `attacks/` | Attack scenarios. **Station suite** (from the attack-scenarios branch): `schema.py`, `families.py`, `grid.py`, `placement.py`, `injector.py`, `build_suites.py` build labelled attacks on 5-minute station data; `records.py`, `build_records.py` build record-level (in-transit) attacks; `adaptive.py` measures escape magnitude. **Layer 1 experiments**: `false_data.py`, `wire.py`, `security_demo.py`, `scenario.py`, `offline_state.py`. `scenarios/*.yaml` hold the suite grids |
-| `data_prep/` | Station-data preparation for the attack suite: `download.py` (WegenerNet 5-minute station zips), `build.py` (clean tables), `stations.py` (locations, neighbours), `wegenernet.py` (CSV reader), `reference.py` (ERA5 reference for the cross-source check) |
-| `eval/` | Evaluation tools: `scoring.py`, `run.py`, `run_baselines.py`, `baselines.py` (score detectors on the station suites); `escape.py` (evasion boundary); `report.py` (figures); `detector_overhead.py` (Layer 3 latency and memory), `overhead.py`, `performance.py`, `bench_crypto.py`, `transport_benchmark.py`, `local_broker.py` (cost and transport measurements); `metrics.py`; `layer4_threshold_sim.py` (simulation behind the Layer 4 thresholds) |
-| `dashboard/` | Layer 4 analyst dashboard: `app.py` (FastAPI, server-rendered HTML, JSON API) and `static/style.css` |
-| `scripts/` | Command-line tools. **Jury-facing:** `try_detector.py` (plant an attack, see the detector's answer), `demo_layer4.py` (demo data for the dashboard). **Layers 1–2:** `setup_local.py`, `manage_registry.py`, `manage_recovery.py`, `receive_mqtt.py`, `observe_mqtt.py`, `demo_signing.py`, `demo_processing.py`, `demo_attacks.py`, `build_feature_window.py`, `export_schemas.py`. **WegenerNet export:** `export_wegenernet*.py`, `validate_wegenernet_export.py`, `inspect_wegenernet_flags.py`, `compact_audit_lineage.py`. `check_environment.py` checks dependencies |
-| `tests/` | Tests for Layers 1–2 and the attack suite (`python -m pytest tests`); broker tests need `--run-broker` and a local Mosquitto |
+| `dashboard/` | Layer 4 analyst dashboard: `app.py` (FastAPI, server-rendered HTML, JSON API), `static/` (style, live updates, map script, bundled Leaflet) |
+| `adapters/` | `wegenernet.py` (5-minute BD loader and station cache), `wegenernet_stations.py` (the same files as signed Layer 1 records, with file, row and SHA-256 evidence), `feature_export.py` (writes FeatureWindows, compact CSV and lineage), `live_mqtt.py` and `mqtt_transport.py` (mutual-TLS MQTT), `reconnect.py` (bounded retries), `replay.py` (offline replay of recorded wire bytes through the real code), `dataset.py` (the `Measurement` every source produces) |
+| `attacks/` | `records.py`, `build_records.py`: record-level faults against Layer 1 (drop, tamper, reorder, replay, timestamp shift, stored rewrite, unknown sensor). `false_data.py`, `wire.py`, `security_demo.py`, `scenario.py`, `offline_state.py`: signed-stream experiments. The attacks the detector learns from are in `core/detection/attacks.py` |
+| `evaluation/` | `layer4_thresholds.py` (Layer 4 thresholds measured on the detector's replays); `crypto_benchmark.py`, `overhead.py`, `performance.py`, `transport_benchmark.py`, `local_broker.py` (cost and transport measurements); `metrics.py` |
 
-## Configuration — `config/`
+## `scripts/`
+
+Run from the project folder as `python -m scripts.<name>`.
+
+| Group | Scripts |
+|---|---|
+| End to end | `demo_end_to_end.py`: the four layers over 12 h of real data with three attacks, or your own attack from a CSV, for the dashboard |
+| Layer 3 | `try_detector.py` (plant an attack, or your own values, in a 2024 episode and score it with the frozen detector; `--export` writes recorded values to edit); `fetch_geosphere.py` (reference stations for the network check); `detector_live_memory.py` (live scorer memory and latency); `detector_metric_views.py` (the test result under three scorings) |
+| Layers 1–2 | `export_stations.py` (sign, verify and process a date range into FeatureWindows), `validate_station_export.py` (independent check of that export), `demo_signing.py`, `demo_processing.py`, `demo_attacks.py`, `build_feature_window.py`, `export_schemas.py` |
+| Sensors and MQTT | `setup_local.py` (provision a local bundle), `generate_keys.py` (encrypted Ed25519 sensor keys), `simulate_sensors.py` (sign and publish readings over MQTT/TLS), `receive_mqtt.py` (Layer 1 receiver), `observe_mqtt.py` (diagnostic observer), `manage_registry.py`, `manage_recovery.py` |
+| Measurement | `benchmark_layers1_2.py` (signing, verification and processing cost), `soak_test.py` (three sensors over mutual TLS with injected failures and recovery) |
+| Tooling | `build_notebook.py` (py-percent source to executed notebook), `check_environment.py` (dependency check) |
+
+## `tests/`
+
+One suite, `python -m pytest` (about 2 minutes). Broker tests need `--run-broker` and a local
+Mosquitto; tests that need the data or the trained detector are skipped, with the reason, until both exist.
+
+| Layer | Tests |
+|---|---|
+| Contracts and wiring | `test_contracts.py`, `test_integration.py`, `test_layer_wiring.py`, `test_security_boundaries.py`, `test_environment.py` |
+| Layer 1 | `test_signing.py`, `test_record_codec.py`, `test_signature_vectors.py`, `test_provisioning.py`, `test_verifier.py`, `test_recovery.py`, `test_records.py`, `test_offline_state.py`, `test_attack_experiments.py`, `test_mqtt_broker.py`, `test_mqtt_verification.py` |
+| Layer 2 | `test_processing.py`, `test_processing_integration.py`, `test_validator.py`, `test_station_layers.py` (station data through Layers 1–2, bit for bit) |
+| Layer 3 | `test_detection.py` (no feature reads the future; live equals batch), `test_detection_handoff.py`, `test_try_detector.py` |
+| Layer 4 | `test_response.py`, `test_dashboard.py` (with the synthetic log of `dashboard_log.py`), `test_geo.py` |
+| Measurement | `test_benchmark_soak.py`, `test_overhead.py`, `test_evaluation_metrics.py` |
+
+## `notebooks/`
+
+| Notebook | Content |
+|---|---|
+| `01_raw_data_quality.ipynb` | The raw 5-minute files: quality grids, the clean-pixel mask |
+| `02_station_eda.ipynb` | EDA of the 155 stations; notes in `02_station_eda_findings.md` |
+| `03_detector_training.ipynb` | The detector's stages and every result |
+
+`sources/` holds the notebook sources: `python -m scripts.build_notebook <source> <notebook> --run`.
+
+## `config/`
 
 | File | Purpose |
 |---|---|
-| `detector.yaml` | Every Layer 3 setting: data location and splits, features, attack families, model, alert policy, evaluation seeds |
-| `cells.txt` | The 30 grid cells exported by the Layer 1–2 WegenerNet workflow |
-| `development.json` | Design defaults for the MQTT/TLS transport (from Phase 1; not read by the current code) |
+| `data.yaml` | The 5-minute data: source folders, station spacing, quality mask, variables, year split |
+| `detection.yaml` | Every Layer 3 setting: splits, features, attack families, models, calibration modes, selection rule, network check, live scorer |
+| `stations.csv` | The 155 stations (id, grid indices, UTM 33N coordinates) for the dashboard map |
 | `processing.example.json` | Example Layer 2 processing policy (window size, rolling samples, spatial and reference limits) |
 
-## Documentation — `docs/`
+## `docs/`
 
 | File(s) | Content |
 |---|---|
-| `report.pdf`, `report/` | The Phase 1 report (IEEE conference format) and its LaTeX source: `cd docs/report && latexmk -pdf report.tex` |
-| `jury-guide.md` | How to install, test and read the output of the model |
-| `layer1-2.md` | Layers 1–2 operator detail: signing demo, MQTT/TLS demo, delivery semantics, source layout |
+| `jury-guide.md` | How to install, test and read the output of the system |
 | `project-structure.md` | This file |
-| `layer4.md`, `layer4-thresholds.md` | Layer 4 design, dashboard, thresholds and their justification |
+| `layer1-2-provenance-processing.md` | Layers 1–2 overview: signing demo, MQTT/TLS demo, delivery semantics, the station path |
+| `layer1-signing-protocol.md`, `layer1-verification.md` | Layer 1 design: signed bytes and transport; receiver verification, registry and recovery |
+| `layer2-signal-processing.md` | Layer 2 design: the generic window engine and its features |
+| `layer1-2-security-testing.md`, `layer1-2-performance-reliability.md` | Attack experiments and replay; benchmark, soak test and recovery |
+| `layer3-detection.md` | Layer 3: design, stages, validation and test results |
+| `layer4-response.md`, `layer4-thresholds.md` | Layer 4 design, dashboard, thresholds and how they were measured |
+| `attack-catalogue.md` | Every attack and the layer that catches it |
 | `contracts.md`, `schemas/*.json` | Inter-layer contracts (prose and JSON Schema) |
 | `architecture-decisions.md`, `threat-model.md`, `requirements.md`, `anonymity.md` | Design decisions, threat model, requirement status against the challenge, submission anonymity |
-| `evaluation-suite.md`, `attack_catalogue.md`, `evaluation_protocol.md`, `results.md`, `manifests/`, `figures/` | The station attack suite: how to run it, the attack families, the protocol, recorded baseline results |
-| `half-hourly-integration.md`, `hourly-integration.md`, `layer3-half-hourly-handoff.md` | WegenerNet export from Layers 1–2 and the hand-off to Layer 3 |
-| `phase2-security.md` … `phase6-performance-reliability.md` | Design notes for Layers 1–2 per development phase |
-| `windows-*.md` | Windows (PowerShell) instructions per development phase |
-| `standard-scenario-design.md` | Design specification of the station attack suite (families, grids, splits) |
+| `windows.md` | Running Layers 1–2 on Windows (PowerShell) |
+| `report.pdf`, `report/` | The report (IEEE conference format) and its LaTeX source |
 
-## Evidence — `reports/`
+## `reports/`
 
-Recorded verification runs per development phase (test output, benchmark and stability JSON). These are
-historical evidence and are not regenerated automatically.
+`detection/` is written by the detector's stages and `scripts/detector_*.py`; `layer4-thresholds.*`
+by `python -m evaluation.layer4_thresholds`; `test-results.txt` is the last full test run;
+`layer1-2-*` are the Layer 1–2 measurements; `development-log/` holds the verification records
+written while Layers 1–2 were built. [reports/README.md](../reports/README.md) lists every file.
 
 ## Not in git (created locally)
 
 | Path | Created by | Content |
 |---|---|---|
 | `.venv/` | `python3 -m venv .venv` | Python environment |
-| `data/` | you (download) and the detector | WegenerNet NetCDF folders and `data/cache/` (the detector's extracted cache) |
-| `outputs/` | the detector pipeline (`evaluate`) | `metrics.json`, `variables.csv`, `families.csv`, `threshold_search.csv`, `RESULTS.md` |
-| `local/` | demo and helper scripts | Demo audit log, logs, CSV output of `try_detector` |
+| `data/raw/WN_L2_BD_*` | you (download) | 5-minute BD NetCDF files, 2022–2024 |
+| `data/cache_bd/` | `adapters.wegenernet.extract()` | The 155-station cache (Parquet) and the station selection |
+| `data/processed/detection/` | `python -m core.detection.stages` | Reference, models, calibration tails, score bank, replays, stage records |
+| `data/external/geosphere/` | `python -m scripts.fetch_geosphere` | GeoSphere TAWES 10-minute data for the network check |
+| `data/interim/` | `notebooks/01_raw_data_quality.ipynb` | Clean-pixel mask read by the EDA notebook |
+| `local/` | demo and helper scripts | Demo audit log, exports, logs |

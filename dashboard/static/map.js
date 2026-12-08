@@ -82,7 +82,7 @@
       add("block", `${p.block_cells} × ${p.block_cells} cells (${p.block_m >= 1000 ? p.block_m / 1000 + " km" : p.block_m + " m"})`);
       add("UTM 33N", `${p.utm[0].toFixed(0)} E · ${p.utm[1].toFixed(0)} N`);
       add("lon / lat", `${p.site[0].toFixed(5)} · ${p.site[1].toFixed(5)}`);
-      add("network", p.network ? "monitored grid (detector site)" : "outside the monitored grid");
+      add("network", p.network ? "monitored station" : "outside the monitored grid");
     };
     if (p.state === "nodata") {
       head.append(node("span", "mono", p.sensor_id), node("span", "badge nodata", "no data"));

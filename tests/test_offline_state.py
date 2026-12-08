@@ -1,4 +1,6 @@
-"""Offline optimization must preserve wire evidence and replay semantics."""
+"""Offline optimization must preserve wire evidence and replay semantics.
+
+The byte-identical memory-vs-disk export check is in tests/test_station_layers.py."""
 from datetime import datetime, timezone
 import gzip
 import sqlite3
@@ -6,27 +8,6 @@ import pytest
 
 from adapters.dataset import Measurement
 from attacks.scenario import DatasetExperiment
-from scripts.export_wegenernet_halfhourly import export
-from scripts.validate_wegenernet_export import validate
-from tests.test_halfhourly_integration import fixture
-
-
-def test_export_matches_disk_including_warmup_and_resume(tmp_path):
-    source = fixture(tmp_path/'source.nc',range(1,60))
-    start,end='2024-01-01T00:00:00Z','2024-01-02T04:30:00Z'
-    disk, fast = tmp_path/'disk',tmp_path/'fast'
-    export([source],[(1,1)],disk,start,end,offline_memory=False)
-    export([source],[(1,1)],fast,start,end)
-    for path in disk.rglob('*.gz'):
-        assert gzip.decompress(path.read_bytes()) == gzip.decompress((fast/path.relative_to(disk)).read_bytes())
-    assert (disk/'experiment-public-keys.json').read_bytes()==(fast/'experiment-public-keys.json').read_bytes()
-    assert validate(fast,[source])['rows']==57
-    (fast/'2024-01'/'SUCCESS.json').unlink()
-    export([source],[(1,1)],fast,start,end,resume=True)
-    for path in disk.rglob('*.gz'):
-        assert gzip.decompress(path.read_bytes()) == gzip.decompress((fast/path.relative_to(disk)).read_bytes())
-
-
 def test_memory_verifier_retains_replay_checks_and_monotonic_ids(tmp_path):
     session=DatasetExperiment(tmp_path,['s01'],'test',offline_memory=True)
     sample=Measurement(sensor_id='s01',observed_at=datetime(2024,1,1,tzinfo=timezone.utc),value=280.,unit='K',source_id='fixture',source_record_id='synthetic')

@@ -1,16 +1,17 @@
 """Where the sensors are: WegenerNet grid cells in UTM 33N, converted to longitude/latitude for maps.
 
 The WegenerNet L2 grid (``WN_L2_HHD_v8_..._UTM``) is a regular 100 m grid in UTM zone 33N (EPSG:32633).
-A cell ``grid_y{Y}_x{X}`` (Layer 1 id ``wn_grid_y{Y}_x{X}``) is centred at
+A cell ``grid_y{YYY}_x{XXX}`` (the station id of every layer) is centred at
 
     easting  = 556650 + 100 * X        northing = 5189850 + 100 * Y
 
-which reproduces the coordinates of all 162 detector sites (``Detector().extractor.sites``) exactly. The
-detector samples every 15th cell, so each of its sites stands for a 1.5 km x 1.5 km *block*; the block
-size of any set of sensors is inferred from the spacing of their indices (``block_step``).
+which reproduces the coordinates of all 155 stations (``adapters.wegenernet_stations.stations()``)
+exactly. The stations are every 15th cell, so each stands for a 1.5 km x 1.5 km *block*; the block size of
+any set of sensors is inferred from the spacing of their indices (``block_step``).
 
-The monitored network is the detector's 162 sites, stored in ``config/network_sites.csv``
-(:func:`load_network`; written from ``Detector().extractor.sites``). The map draws all of them, including
+The monitored network is the 155 stations, stored in ``config/stations.csv``
+(:func:`load_network`; written from ``adapters.wegenernet_stations.stations()``, so the dashboard needs
+no data). The map draws all of them, including
 sensors Layer 4 has not decided on yet. The physical WegenerNet weather stations are a separate, optional
 reference layer read from the ``stations.geojson`` of the WegenerNet download (:func:`load_stations`).
 
@@ -77,7 +78,7 @@ def utm_to_lonlat(easting, northing, zone=ZONE, north=True):
 def block_step(indices):
     """Index spacing of a set of grid cells: the gcd of the gaps between their distinct x and y indices.
 
-    15 for the detector's sites (1.5 km blocks), 1 for a dense grid; 1 when it cannot be inferred.
+    15 for the stations (1.5 km blocks), 1 for a dense grid; 1 when it cannot be inferred.
     """
     gaps = []
     for axis in (0, 1):
@@ -95,7 +96,7 @@ def block_polygon(y, x, step):
 
 
 ROOT = Path(__file__).resolve().parents[2]
-NETWORK_CSV = ROOT / "config" / "network_sites.csv"
+NETWORK_CSV = ROOT / "config" / "stations.csv"
 STATIONS_GEOJSON = ROOT / "data" / "raw" / "wegenernet" / "stations.geojson"
 
 
