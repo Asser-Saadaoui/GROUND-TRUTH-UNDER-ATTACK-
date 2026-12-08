@@ -29,7 +29,7 @@ import threading
 import time
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode
@@ -585,10 +585,9 @@ NAV_GROUPS = [("Monitor", [("/", "Overview", "overview"), ("/sensors", "Sensors"
                                ("/suspicious", "Authentic but suspicious", "suspicious"),
                                ("/release", "Analyst release", "release")]),
               ("Evidence", [("/audit", "Audit log", "audit")])]
+SHORT_LABELS = {"/provenance": "Provenance", "/suspicious": "Suspicious", "/release": "Release", "/audit": "Audit"}
 TREND_RANGES = {"24h": DAY, "48h": 2 * DAY, "7d": 7 * DAY, "all": None}
-TREND_METRICS = {"held": "Held", "alerts": "Alerts", "trust": "Trust"}
 VARIABLE_LABELS = {"temperature_c": "Temperature", "relative_humidity_pct": "Humidity", "precip_mm_5min": "Precipitation"}
-RING_COLOURS = ("#2b7a66", "#e0873a", "#3b6fd1", "#d4a024", "#8a63c9")
 
 
 def icon(name, size=16):
@@ -598,23 +597,6 @@ def icon(name, size=16):
 
 def _when(ts):
     return datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
-
-
-def interval_day(ts):
-    """Calendar day (UTC) of the 5-minute interval that ends at label ``ts``: midnight belongs to the day before."""
-    return (_when(ts) - timedelta(minutes=TICK_MINUTES)).date()
-
-
-def ago(ts, now):
-    """``ts`` relative to ``now`` (ISO strings or datetimes), e.g. ``4 h ago``."""
-    s = (_when(now) - _when(ts)).total_seconds()
-    if s < 60:
-        return "just now"
-    if s < 3600:
-        return f"{int(s // 60)} min ago"
-    if s < 86400:
-        return f"{int(s // 3600)} h ago"
-    return f"{int(s // 86400)} d ago"
 
 
 def compact(n):
@@ -635,135 +617,6 @@ def _nice_max(value):
             if m * 10 ** p >= value:
                 return m * 10 ** p
     return value
-
-
-def area_chart(ts, values, average=None, width=760, height=220, fixed_max=None):
-    """Filled trend line over ``ts`` (ISO strings) with an optional dashed comparison line; the last point is
-    marked and day boundaries label the x axis."""
-    left, right, top, bottom = 40, 12, 10, 26
-    xs = _times(ts)
-    if len(xs) < 2:
-        return '<p class="muted">Not enough ticks yet.</p>'
-    finite = [v for v in [*values, *(average or [])] if v is not None]
-    vmax = fixed_max if fixed_max is not None else _nice_max(max(finite) if finite else 1)
-    x0, x1 = xs[0], xs[-1]
-    sx = lambda x: left + (x - x0) / (x1 - x0) * (width - left - right)                          # noqa: E731
-    sy = lambda v: top + (1 - v / vmax) * (height - top - bottom)                                # noqa: E731
-    pts = [(sx(x), sy(v)) for x, v in zip(xs, values) if v is not None]
-    line = " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
-    base = sy(0)
-    area = f"M{pts[0][0]:.1f},{base:.1f} L" + " L".join(f"{x:.1f},{y:.1f}" for x, y in pts) + f" L{pts[-1][0]:.1f},{base:.1f}Z"
-    parts = ['<defs><linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">'
-             '<stop offset="0" stop-color="#2b7a66" stop-opacity=".32"/>'
-             '<stop offset="1" stop-color="#2b7a66" stop-opacity="0"/></linearGradient></defs>']
-    for i in range(5):
-        v = vmax * i / 4
-        y = sy(v)
-        label = f"{v:.2f}".rstrip("0").rstrip(".") if vmax <= 1 else f"{v:g}"
-        parts.append(f'<line class="g" x1="{left}" x2="{width - right}" y1="{y:.1f}" y2="{y:.1f}"/>'
-                     f'<text x="{left - 8}" y="{y + 4:.1f}" text-anchor="end">{e(label)}</text>')
-    days = sorted({int(x // 86400) for x in xs if x % 86400 == 0 and x0 < x < x1})
-    every = max(1, -(-len(days) // 8))
-    for d in days[::every]:
-        parts.append(f'<text x="{sx(d * 86400):.1f}" y="{height - 6}" text-anchor="middle">'
-                     f'{datetime.fromtimestamp(d * 86400, timezone.utc):%b %d}</text>')
-    parts.append(f'<path class="area" d="{area}" fill="url(#trend-fill)"/><polyline class="trend" points="{line}"/>')
-    if average:
-        avg = " ".join(f"{sx(x):.1f},{sy(v):.1f}" for x, v in zip(xs, average) if v is not None)
-        parts.append(f'<polyline class="trend-avg" points="{avg}"/>')
-    lx, ly = pts[-1]
-    parts.append(f'<circle class="last-ring" cx="{lx:.1f}" cy="{ly:.1f}" r="8"/>'
-                 f'<circle class="last" cx="{lx:.1f}" cy="{ly:.1f}" r="4"/>')
-    return (f'<svg class="trend-chart" viewBox="0 0 {width} {height}" role="img" aria-label="network trend">'
-            f'{"".join(parts)}</svg>')
-
-
-def gauge(fraction, label):
-    """Half-dial gauge for ``fraction`` (0..1) with ticks and a needle."""
-    f = max(0.0, min(1.0, float(fraction)))
-    cx, cy, r = 130, 124, 92
-    point = lambda frac, rad: (cx - rad * math.cos(math.pi * frac), cy - rad * math.sin(math.pi * frac))  # noqa: E731
-    sx_, sy_ = point(0, r)
-    ex, ey = point(1, r)
-    vx, vy = point(f, r)
-    parts = ['<defs><linearGradient id="gauge-fill" x1="0" y1="0" x2="1" y2="0">'
-             '<stop offset="0" stop-color="#3f8fa0"/><stop offset="1" stop-color="#2b7a66"/></linearGradient></defs>',
-             f'<path class="g-track" d="M{sx_:.1f},{sy_:.1f} A{r},{r} 0 0 1 {ex:.1f},{ey:.1f}"/>']
-    if f > 0:
-        parts.append(f'<path class="g-value" d="M{sx_:.1f},{sy_:.1f} A{r},{r} 0 0 1 {vx:.1f},{vy:.1f}"/>')
-    for i in range(11):
-        a, b = point(i / 10, r + 15), point(i / 10, r + (25 if i % 5 == 0 else 21))
-        parts.append(f'<line class="g-tick" x1="{a[0]:.1f}" y1="{a[1]:.1f}" x2="{b[0]:.1f}" y2="{b[1]:.1f}"/>')
-    nx, ny = point(f, r - 28)
-    parts.append(f'<line class="g-needle" x1="{cx}" y1="{cy}" x2="{nx:.1f}" y2="{ny:.1f}"/>'
-                 f'<circle class="g-hub" cx="{cx}" cy="{cy}" r="8"/><circle class="g-end" cx="{ex:.1f}" cy="{ey:.1f}" r="4.5"/>')
-    return f'<svg class="gauge" viewBox="0 0 260 134" role="img" aria-label="{e(label)}">{"".join(parts)}</svg>'
-
-
-def rings(items, total_label):
-    """Concentric arcs, one per ``(label, value)``; arc length relative to the largest value."""
-    top = max((v for _, v in items), default=0) or 1
-    total = sum(v for _, v in items)
-    parts = []
-    for i, (_, v) in enumerate(items[:5]):
-        r = 64 - i * 12
-        circ = 2 * math.pi * r
-        length = 0.8 * circ * v / top
-        colour = RING_COLOURS[i % len(RING_COLOURS)]
-        parts.append(f'<circle class="ring-track" cx="80" cy="80" r="{r}"/>'
-                     f'<circle class="ring" cx="80" cy="80" r="{r}" stroke="{colour}" '
-                     f'stroke-dasharray="{length:.1f} {circ:.1f}" style="--len:{length:.1f}" transform="rotate(-90 80 80)"/>')
-    return (f'<div class="rings"><svg viewBox="0 0 160 160" role="img" aria-label="{e(total_label)}">{"".join(parts)}'
-            f'<text x="80" y="80" class="ring-total">{compact(total)}</text>'
-            f'<text x="80" y="96" class="ring-sub">{e(total_label)}</text></svg></div>')
-
-
-def funnel(steps):
-    """Stacked tapering bands for ``[(label, count, note), ...]`` with the share kept at every step."""
-    colours = ("#8fa3ad", "#5b7fc7", "#2b7a66", "#e0873a", "#d0453d")
-    n = len(steps)
-    band, gap, width = 38, 5, 150
-    parts, rows = [], []
-    for i, (label, count, note) in enumerate(steps):
-        w0 = width * (1 - 0.55 * i / n)
-        w1 = width * (1 - 0.55 * (i + 1) / n)
-        y0, y1 = i * (band + gap), i * (band + gap) + band
-        c = width / 2
-        parts.append(f'<path d="M{c - w0 / 2:.1f},{y0} L{c + w0 / 2:.1f},{y0} L{c + w1 / 2:.1f},{y1} L{c - w1 / 2:.1f},{y1}Z" '
-                     f'fill="{colours[i % len(colours)]}" style="--i:{i}"/>'
-                     f'<text x="{c}" y="{y0 + band / 2 + 4}" text-anchor="middle">{compact(count)}</text>')
-        prev = steps[i - 1][1] if i else None
-        share = (f'<span class="share">{count / prev * 100:.3g}%</span>' if prev else "")
-        rows.append(f'<li><b>{e(label)}</b>{share}<small>{e(note)}</small></li>')
-    height = n * (band + gap) - gap
-    return (f'<div class="funnel"><svg viewBox="0 0 {width} {height}" role="img" aria-label="evidence funnel">{"".join(parts)}'
-            f'</svg><ul>{"".join(rows)}</ul></div>')
-
-
-def kpi_spark(values, tone):
-    values = [float(v) for v in values if v is not None]
-    if len(values) < 2:
-        return ""
-    width, height = 240, 40
-    lo, hi = min(values), max(values)
-    span = (hi - lo) or 1.0
-    pts = [(i * width / (len(values) - 1), 5 + (1 - (v - lo) / span) * (height - 10)) for i, v in enumerate(values)]
-    line = " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
-    return (f'<svg class="kpi-spark" viewBox="0 0 {width} {height}" preserveAspectRatio="none" aria-hidden="true">'
-            f'<path d="M0,{height} L{line.replace(" ", " L")} L{width},{height}Z"/><polyline points="{line}"/></svg>')
-
-
-def delta_chip(now, before, invert=False):
-    """Change chip such as ``↗ 12%``; ``invert``: a rise is bad (alerts, failures)."""
-    if before in (None, 0):
-        if not now:
-            return '<span class="delta flat">± 0</span>'
-        return f'<span class="delta {"down" if invert else "up"}">↗ new</span>'
-    change = (now - before) / abs(before) * 100
-    if abs(change) < 0.5:
-        return '<span class="delta flat">± 0%</span>'
-    good = (change > 0) != invert
-    return f'<span class="delta {"up" if good else "down"}">{"↗" if change > 0 else "↘"} {abs(change):.0f}%</span>'
 
 
 def card(title, sub, content, action="", cls="", attrs=""):
@@ -809,31 +662,32 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
                     "trusted": states.get("trusted", 0), "total": len(latest)}
         return reader._memo("nav", compute)
 
-    def sidebar(active):
+    def topnav(active):
+        """Main navigation, one row in the top bar; groups are split by a thin rule. id=side: live.js swaps it."""
         counts = nav_counts()
         groups = []
         for name, items in NAV_GROUPS:
             links = "".join(
                 f'<a href="{href}" class="{"active" if href == active else ""}"'
-                f'{" aria-current=page" if href == active else ""}>{icon(ic)}<span>{e(label)}</span>'
+                f'{" aria-current=page" if href == active else ""} title="{e(label)}">{icon(ic, 15)}<span>{e(SHORT_LABELS.get(href, label))}</span>'
                 + (f'<b class="count">{counts[href]}</b>' if counts.get(href) else "") + "</a>"
                 for href, label, ic in items)
-            groups.append(f'<div class="nav-group"><h4>{e(name)}</h4>{links}</div>')
-        total, trusted = counts["total"], counts["trusted"]
-        pct = trusted / total * 100 if total else 0
-        return (f'<aside class="side" id="side"><a class="brand" href="/"><span class="logo">{icon("shield", 18)}</span>'
-                '<span><strong>Ground Truth</strong><small>Layer 4 · trust &amp; response</small></span></a>'
-                f'<nav aria-label="main">{"".join(groups)}</nav>'
-                f'<div class="side-foot"><div class="side-foot-row"><span>Network</span><span>{trusted} of {total}</span></div>'
-                f'<div class="side-bar"><span style="width:{pct:.0f}%"></span></div>'
-                f'<small>sensors trusted at the last tick</small></div></aside>')
+            groups.append(f'<div class="nav-group" role="group" aria-label="{e(name)}">{links}</div>')
+        return f'<nav class="topnav" id="side" aria-label="main">{"".join(groups)}</nav>'
+
+    def intro():
+        """Full-screen intro loader, played once per browser session (static/intro.js; skipped without JS)."""
+        word = "".join(f'<span style="--i:{i}">{e(c) if c != " " else "&nbsp;"}</span>' for i, c in enumerate("Ground Truth"))
+        strips = "".join(f'<i style="--i:{i}"></i>' for i in range(5))
+        return (f'<div class="intro" id="intro" aria-hidden="true"><div class="intro-strips">{strips}</div>'
+                f'<div class="intro-mark">{icon("shield", 44)}</div>'
+                f'<div class="intro-word">{word}</div>'
+                '<div class="intro-foot"><span class="intro-cap">Feldbach network<br>sensor trust &amp; response</span>'
+                '<span class="intro-count"><b id="intro-num">000</b><sup>%</sup></span></div>'
+                '<div class="intro-line"><span id="intro-bar"></span></div></div>')
 
     def render(title, active, body, refresh=30, chain=None, head=""):
         chain = chain or reader.chain()
-        pill_cls = "ok" if chain.healthy else "bad"
-        note = " · no anchor" if chain.ok and chain.anchor == "unanchored" else ""
-        pill = (f'<a id="chain-pill" class="pill {pill_cls}" href="/audit" title="{e(chain.count)} entries; anchor: '
-                f'{e(chain.anchor)}">{icon("link", 13)}Audit chain: {e(chain.label)}{note}</a>')
         live = (f'<span class="live"><button id="live-toggle" type="button" hidden>Live</button>'
                 f'<span id="live-age"></span></span>' if refresh else "")
         meta = f'<noscript><meta http-equiv="refresh" content="{refresh}"></noscript>' if refresh else ""
@@ -842,13 +696,13 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
                   '<input name="q" placeholder="Search sensors…" aria-label="search sensors"><kbd>/</kbd></form>')
         return HTMLResponse(f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light">{meta}<title>{e(title)} · Layer 4</title><link rel="stylesheet" href="{asset("style.css")}">
-<script src="{asset("live.js")}" defer></script>{head}</head>
-<body{data}><div class="frame">{sidebar(active)}<div class="content">
-<header class="topbar">{search}<div class="status">{pill}{live}</div>
-<div class="who"><span class="avatar" aria-hidden="true">AN</span><span>Analyst<small>Layer 4 console</small></span></div></header>
-<main class="sheet">{chain_banner(chain)}{network_banner()}{demo_banner()}{body}</main>
-<footer>Layer 4 · reads the hash-chained audit log{f" · refreshes every {refresh}s" if refresh else ""}</footer>
+<meta name="color-scheme" content="light">{meta}<title>{e(title)} · Ground Truth</title><link rel="stylesheet" href="{asset("style.css")}">
+<script>try{{if(sessionStorage.getItem("gt-intro")||matchMedia("(prefers-reduced-motion: reduce)").matches)document.documentElement.classList.add("intro-seen")}}catch(e){{}}</script><script src="{asset("intro.js")}" defer></script><script src="{asset("live.js")}" defer></script><script src="{asset("motion.js")}" defer></script>{head}</head>
+<body{data}>{intro()}<div class="frame"><div class="content">
+<header class="topbar"><a class="brand" href="/" aria-label="Ground Truth, overview"><span class="logo">{icon("shield", 17)}</span>
+<span class="brand-name"><strong>Ground Truth</strong><small>Feldbach · {nav_counts()["total"]} stations</small></span></a>
+{topnav(active)}{search}<div class="status">{live}</div></header>
+<main class="sheet">{chain_banner(chain)}{network_banner()}{body}</main>
 </div></div></body></html>""", headers={"Cache-Control": "no-cache"})
 
     def missing():
@@ -868,15 +722,6 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
             return ('<div class="banner error"><strong>Audit head anchor does not match.</strong> Either the log was rewritten '
                     "and regrown, or the anchor file (or its key) is wrong.</div>")
         return ""
-
-    def demo_banner():
-        notes = reader.events(["demo_notice"], limit=1)
-        if not notes:
-            return ""
-        n = notes[0]
-        attacks = "".join(f'<li><span class="mono">{e(s)}</span>: {e(a)}</li>' for s, a in n.get("attacks", {}).items())
-        return (f'<div class="banner info">Demo: {e(n.get("data", ""))}. Layer 1: {e(n.get("layer1", ""))}. '
-                f'Layer 3: {e(n.get("layer3", ""))}.<ul>{attacks}</ul></div>')
 
     def network_banner():
         """Network-check alarms (Layer 3 compares the whole network with GeoSphere stations): open ones first."""
@@ -912,215 +757,162 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
 
     # ------------------------------------------------------------------------------------- overview
 
-    def hero(latest, series):
-        last = max(d["ts"] for d in latest)
-        held = [d for d in latest if d.get("state") != "trusted"]
-        hour = datetime.now().hour
-        part = "morning" if 5 <= hour < 12 else "afternoon" if 12 <= hour < 18 else "evening"
-        changes = sum(r["changes"] or 0 for r in series if interval_day(r["ts"]) == interval_day(last))
-        need = (f"{len(held)} sensor{'s' if len(held) != 1 else ''} need{'s' if len(held) == 1 else ''} your attention"
-                if held else f"all {len(latest)} sensors trusted")
-        return (f'<div class="hero"><div><span class="live-pill"><i></i>Live · tick {short_ts(last)} UTC · '
-                f'{changes} state change{"s" if changes != 1 else ""} that day</span>'
-                f'<h1>Good {part}, analyst</h1><p>{interval_day(last):%A, %d %B %Y} · {e(need)}</p></div>'
-                f'<div class="hero-actions"><a class="btn ghost" href="/map">{icon("map", 15)}Open map</a>'
-                f'<a class="btn dark" href="/release">{icon("release", 15)}Release queue</a></div></div>')
+    def global_hero(latest):
+        """What the system does, in one band: headline over a dotted globe (Austria lit), three pillars."""
+        n = len(latest)
+        pillars = [("Signed at the source", "Every record carries an Ed25519 signature, a sequence number and a hash "
+                    "chain, so forged, replayed or deleted readings are caught on arrival."),
+                   ("Detected in minutes", f"A detector trained on three years of real data scores all {n} stations "
+                    "every 5 minutes against their neighbours, their history and physics."),
+                   ("Contained automatically", "A suspect station loses trust and is quarantined; its values are "
+                    "replaced by trusted neighbours and every decision is logged.")]
+        cols = "".join(f"<div><h3>{e(t)}</h3><p>{e(d)}</p></div>" for t, d in pillars)
+        return ('<section class="global" aria-label="About the system">'
+                '<span class="eyebrow"><i></i>In-situ sensing · Feldbach, Austria</span>'
+                "<h1>Ground truth,<br>under attack</h1>"
+                f"<p>{n} weather stations, verified end to end: who sent each reading, whether it is plausible, and "
+                "whether the station can still be trusted.</p>"
+                f'<div class="globe" aria-hidden="true"><img src="{asset("img/globe-dots.svg")}" alt="" decoding="async">'
+                '<span class="globe-pin" style="left:51.13%;top:17.23%"></span></div>'
+                f'<div class="pillars">{cols}</div></section>')
 
-    def trend_card(series, range_, metric):
+    def tile(title, action, content, cls=""):
+        return f'<section class="tile {cls}"><div class="tile-head"><h2>{title}</h2>{action}</div>{content}</section>'
+
+    def tile_link(href, text):
+        return f'<a class="tile-link" href="{href}">{e(text)}<span aria-hidden="true">›</span></a>'
+
+    def trust_tile(latest):
+        counts = Counter(d.get("state") for d in latest)
+        parts = [("trusted", "Trusted"), ("suspicious", "Suspicious"), ("quarantined", "Quarantined")]
+        bar = "".join(f'<span class="seg-{s}" style="flex-grow:{counts.get(s, 0)}"></span>'
+                      for s, _ in parts if counts.get(s, 0))
+        stats = "".join(f'<a class="tile-stat" href="/sensors?state={s}"><b>{counts.get(s, 0):,}</b>'
+                        f'<span><i class="sq {s}"></i>{lbl}</span></a>' for s, lbl in parts)
+        return tile("Sensor trust", tile_link("/sensors", "All sensors"),
+                    f'<div class="stackbar" role="img" aria-label="trust states at the last tick">{bar}</div>'
+                    f'<div class="tile-stats">{stats}</div>')
+
+    def lines_svg(values_a, values_b, first, last):
+        """Small two-line chart (solid: alerts, dashed: Layer 1 failures) with the first and last time."""
+        w, h, top, bottom = 220, 84, 6, 18
+        hi = max([*values_a, *values_b, 1])
+        def pts(vals):
+            n = max(len(vals) - 1, 1)
+            return " ".join(f"{i * w / n:.1f},{top + (1 - v / hi) * (h - top - bottom):.1f}" for i, v in enumerate(vals))
+        end = values_a[-1] if values_a else 0
+        ex, ey = w, top + (1 - end / hi) * (h - top - bottom)
+        return (f'<svg class="mini-lines" viewBox="0 0 {w} {h}" preserveAspectRatio="none" aria-hidden="true">'
+                f'<line x1="0" x2="{w}" y1="{top}" y2="{top}" class="ref"/><line x1="0" x2="{w}" y1="{h - bottom}" y2="{h - bottom}" class="base"/>'
+                f'<polyline class="b" points="{pts(values_b)}"/><polyline class="a" points="{pts(values_a)}"/>'
+                f'<circle cx="{ex:.1f}" cy="{ey:.1f}" r="3.2"/></svg>'
+                f'<div class="mini-axis"><span>{e(first)}</span><span>{e(last)}</span></div>')
+
+    def detection_tile(series):
+        rows = series[-DAY:]
+        alerts = sum(r["alerted"] or 0 for r in rows)
+        fails = sum(r["l1_failures"] or 0 for r in rows)
+        # hourly buckets so the small chart reads as a trend, not as 5-minute noise
+        size = max(1, len(rows) // 24)
+        buckets = [rows[i:i + size] for i in range(0, len(rows), size)]
+        a = [sum(r["alerted"] or 0 for r in g) for g in buckets]
+        b = [sum(r["l1_failures"] or 0 for r in g) for g in buckets]
+        first = f"{_when(rows[0]['ts']):%d %b %H:%M}" if rows else ""
+        last = f"{_when(rows[-1]['ts']):%d %b %H:%M}" if rows else ""
+        body = (f'<div class="tile-split"><div class="tile-metrics">'
+                f'<div><span><i class="sq accent"></i>Layer 3 alerts · 24 h</span><b>{alerts:,}</b></div>'
+                f'<div><span><i class="sq grey"></i>Layer 1 rejections · 24 h</span><b>{fails:,}</b></div></div>'
+                f'<div class="tile-chart">{lines_svg(a, b, first, last)}</div></div>')
+        return tile("Detection", tile_link("/suspicious", "Investigate"), body)
+
+    def integrity_tile(chain):
+        f = reader.funnel()
+        kept = 1 - f["replaced"] / max(f["readings"], 1)
+        r, c = 30, 2 * math.pi * 30
+        ring = (f'<svg class="donut" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="{r}" class="track"/>'
+                f'<circle cx="40" cy="40" r="{r}" class="value" stroke-dasharray="{kept * c:.1f} {c:.1f}"/></svg>')
+        state = "verified" if chain.healthy else "check"
+        body = (f'<div class="tile-split"><div class="tile-metrics">'
+                f'<div><span>Raw values released</span><b>{kept * 100:.2f}%</b></div>'
+                f'<div><span>Audit entries · chain {e(state)}</span><b>{chain.count:,}</b></div></div>{ring}</div>')
+        return tile("Integrity", tile_link("/audit", "Audit log"), body)
+
+    def evidence_chart(series, range_):
+        """Stacked bars over time: Layer 3 alerts (green) on Layer 1 rejections (grey), at most 36 bars."""
         n = TREND_RANGES[range_]
         rows = series[-n:] if n else series
-        pick = {"held": lambda r: (r["suspicious"] or 0) + (r["quarantined"] or 0),
-                "alerts": lambda r: r["alerted"] or 0,
-                "trust": lambda r: r["mean_trust"]}[metric]
-        values = [pick(r) for r in rows]
-        avg, acc = [], []
-        for v in values:                                       # trailing 24 h mean
-            acc.append(v or 0)
-            acc = acc[-DAY:]
-            avg.append(sum(acc) / len(acc))
-        chart = area_chart([r["ts"] for r in rows], values, avg, fixed_max=1.0 if metric == "trust" else None)
-        link = lambda **kw: "?" + e(urlencode({"range": range_, "metric": metric, **kw})) + "#trend"         # noqa: E731
-        metrics = "".join(f'<a class="seg {"on" if m == metric else ""}" href="{link(metric=m)}">{e(lbl)}</a>'
-                          for m, lbl in TREND_METRICS.items())
-        ranges = "".join(f'<a class="seg {"on" if r == range_ else ""}" href="{link(range=r)}">{e(r)}</a>' for r in TREND_RANGES)
-        peak = max(rows, key=lambda r: (r["suspicious"] or 0) + (r["quarantined"] or 0))
-        peak_n = (peak["suspicious"] or 0) + (peak["quarantined"] or 0)
-        stats = [("Ticks", f"{len(rows):,}", f"{len(rows) / DAY:.1f} days"),
-                 ("Decisions", compact(sum(r["sensors"] for r in rows)), "trust decisions"),
-                 ("Alerted", f"{sum(r['alerted'] or 0 for r in rows):,}", "decisions with an alert"),
-                 ("Peak held", f"{peak_n}", f"{short_ts(peak['ts'])} UTC" if peak_n else "none")]
-        mini = "".join(f'<div class="mini"><span>{e(a)}</span><b>{b}</b><small>{c}</small></div>' for a, b, c in stats)
-        sub = {"held": "Suspicious + quarantined sensors per tick", "alerts": "Decisions with a Layer 3 alert per tick",
-               "trust": "Mean trust score across all sensors"}[metric]
-        tools = f'<div class="segs"><span class="seg-group dark">{metrics}</span><span class="seg-group">{ranges}</span></div>'
-        return card("Network trend", f"{e(sub)} · dashed: 24 h average", chart + f'<div class="minis">{mini}</div>',
-                    tools, cls="trend", attrs=' id="trend"')
+        if len(rows) < 2:
+            return tile("Evidence over time", "", '<p class="empty">Not enough ticks yet.</p>', cls="wide")
+        size = -(-len(rows) // 36)
+        groups = [rows[i:i + size] for i in range(0, len(rows), size)]
+        vals = [(sum(r["alerted"] or 0 for r in g), sum(r["l1_failures"] or 0 for r in g), g[0]["ts"], g[-1]["ts"]) for g in groups]
+        top = _nice_max(max(a + b for a, b, _, _ in vals) or 1)
+        w, h, left, bottom, pad = 1000, 230, 48, 26, 10
+        slot = (w - left) / len(vals)
+        bw = min(26, slot * 0.62)
+        y = lambda v: pad + (1 - v / top) * (h - pad - bottom)                                  # noqa: E731
+        parts = []
+        for k in range(5):
+            v = top * k / 4
+            parts.append(f'<line class="g" x1="{left}" x2="{w}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
+                         f'<text x="{left - 10}" y="{y(v) + 4:.1f}" text-anchor="end">{compact(v) if v >= 1000 else f"{v:g}"}</text>')
+        for i, (a, b, t0, t1) in enumerate(vals):
+            x = left + i * slot + (slot - bw) / 2
+            tip = f"{short_ts(t0)}–{short_ts(t1)[-5:]} UTC: {a} alerts, {b} Layer 1 rejections"
+            parts.append(f'<g class="bar" style="--i:{i}"><title>{e(tip)}</title>'
+                         f'<rect class="b" x="{x:.1f}" y="{y(b):.1f}" width="{bw:.1f}" height="{y(0) - y(b):.1f}" rx="2"/>'
+                         f'<rect class="a" x="{x:.1f}" y="{y(a + b):.1f}" width="{bw:.1f}" height="{y(b) - y(a + b):.1f}" rx="2"/></g>')
+        start, end = f"{_when(rows[0]['ts']):%d %b %H:%M}", f"{_when(rows[-1]['ts']):%d %b %H:%M}"
+        parts.append(f'<text x="{left}" y="{h - 6}">{e(start)}</text>'
+                     f'<text x="{w}" y="{h - 6}" text-anchor="end">{e(end)} UTC</text>')
+        svg = f'<svg class="bars" viewBox="0 0 {w} {h}" role="img" aria-label="alerts and Layer 1 rejections over time">{"".join(parts)}</svg>'
+        ranges = "".join(f'<a class="seg {"on" if r == range_ else ""}" href="?{e(urlencode({"range": r}))}#evidence">{e(r)}</a>'
+                         for r in TREND_RANGES)
+        minutes = size * TICK_MINUTES
+        legend = ('<div class="chart-legend"><span><i class="sq accent"></i>Layer 3 alerts</span>'
+                  f'<span><i class="sq grey"></i>Layer 1 rejections</span><span class="muted">one bar = {minutes} min</span></div>')
+        return (f'<section class="chart-block" id="evidence"><div class="chart-top"><h2>Evidence over time</h2>'
+                f'<span class="seg-group">{ranges}</span></div>{legend}{svg}</section>')
 
-    def gauge_card(latest):
-        counts = Counter(d.get("state") for d in latest)
-        total = len(latest)
-        frac = counts.get("trusted", 0) / total if total else 0
-        tone, text = (("critical", "Quarantine active") if counts.get("quarantined")
-                      else ("watch", "Under watch") if counts.get("suspicious") else ("ok", "Healthy"))
-        awaiting = sum(1 for d in latest if d.get("state") == "quarantined" and d.get("cause") == "provenance")
-        tiles = [(counts.get("suspicious", 0), "Suspicious", "/sensors?state=suspicious"),
-                 (counts.get("quarantined", 0), "Quarantined", "/sensors?state=quarantined"),
-                 (awaiting, "Await analyst", "/release")]
-        mini = "".join(f'<a class="mini center" href="{h}"><b>{v}</b><small>{e(lbl)}</small></a>' for v, lbl, h in tiles)
-        body = (f'{gauge(frac, "share of sensors trusted")}<div class="gauge-value"><b>{frac * 100:.0f}%</b>'
-                f'<small>{counts.get("trusted", 0)} of {total} sensors trusted</small></div><div class="minis three">{mini}</div>')
-        return card("Network integrity", "Trusted sensors at the last tick", body,
-                    f'<span class="state-pill {tone}"><i></i>{text}</span>', cls="gauge-card")
-
-    def kpi_row(latest, series, chain):
-        day = DAY
-        last, prev, tail = series[-day:], series[-2 * day:-day], series[-4 * day:]
-        trusted_now = sum(1 for d in latest if d.get("state") == "trusted")
-        trusted_before = series[-day - 1]["trusted"] if len(series) > day else None
-        alerts = sum(r["alerted"] or 0 for r in last)
-        alerts_prev = sum(r["alerted"] or 0 for r in prev) if prev else None
-        fails = sum(r["l1_failures"] or 0 for r in last)
-        fails_prev = sum(r["l1_failures"] or 0 for r in prev) if prev else None
-        changes = sum(r["changes"] or 0 for r in last)
-        tiles = [
-            ("shield", "green", f"{trusted_now}", "Sensors trusted", f"of {len(latest)} · vs 24 h before",
-             delta_chip(trusted_now, trusted_before), [r["trusted"] for r in tail], "/sensors?state=trusted"),
-            ("activity", "orange", f"{alerts:,}", "Layer 3 alerts", f"last 24 h · {changes} state changes",
-             delta_chip(alerts, alerts_prev, invert=True), [r["alerted"] for r in tail], "/suspicious"),
-            ("provenance", "blue", f"{fails:,}", "Layer 1 failures", "last 24 h · signature, replay, time",
-             delta_chip(fails, fails_prev, invert=True), [r["l1_failures"] for r in tail], "/provenance"),
-            ("link", "gold", compact(chain.count), "Audit entries", f"chain {chain.label.lower()}",
-             f'<span class="delta {"up" if chain.healthy else "down"}">{"✓ intact" if chain.healthy else "✕ check"}</span>',
-             [r["sensors"] for r in tail], "/audit"),
-        ]
-        return '<div class="row four">' + "".join(
-            f'<a class="kpi {tone}" href="{href}"><div class="kpi-top"><span class="kpi-ico">{icon(ic, 15)}</span>{chip}</div>'
-            f'<b>{value}</b><span class="kpi-label">{e(label)}</span><small>{e(sub)}</small>{kpi_spark(spark, tone)}</a>'
-            for ic, tone, value, label, sub, chip, spark, href in tiles) + "</div>"
-
-    def action_row(latest, series, chain):
-        held = sum(1 for d in latest if d.get("state") != "trusted")
-        awaiting = sum(1 for d in latest if d.get("state") == "quarantined" and d.get("cause") == "provenance")
-        alerts = sum(r["alerted"] or 0 for r in series[-DAY:])
-        fails = sum(r["l1_failures"] or 0 for r in series[-DAY:])
-        actions = [("suspicious", "orange", "Review suspicious sensors", f"{held} held · {alerts} alerts in 24 h", "/suspicious"),
-                   ("release", "green", "Release queue", f"{awaiting} awaiting an analyst", "/release"),
-                   ("map", "blue", "Open the sensor map", f"{len(latest)} blocks of 1.5 km", "/map"),
-                   ("provenance", "red", "Provenance failures", f"{fails} in the last 24 h", "/provenance"),
-                   ("link", "gold", "Verify the audit chain", f"{chain.count:,} entries · {chain.label}", "/audit"),
-                   ("sensors", "teal", "Browse all sensors", "filter by state, cause or trust", "/sensors")]
-        return '<div class="row three actions">' + "".join(
-            f'<a class="action {tone}" href="{href}"><span class="action-ico">{icon(ic, 15)}</span>'
-            f'<span><b>{e(title)}</b><small>{e(sub)}</small></span>{icon("arrow", 14)}</a>'
-            for ic, tone, title, sub, href in actions) + "</div>"
-
-    def variables_card():
-        data = reader.alerts_by_variable()
-        items = [(VARIABLE_LABELS.get(v, v), n, s) for v, (n, s) in data.items()]
-        if not items:
-            return card("Alerts by variable", "Layer 3 alerts over the whole log", '<p class="empty">No alerts yet.</p>')
-        legend = "".join(f'<li><i style="background:{RING_COLOURS[i % len(RING_COLOURS)]}"></i><span>{e(lbl)}'
-                         f'<small>{s} sensor{"s" if s != 1 else ""}</small></span><b>{n:,}</b></li>'
-                         for i, (lbl, n, s) in enumerate(items))
-        return card("Alerts by variable", "Layer 3 alerts over the whole log",
-                    rings([(lbl, n) for lbl, n, _ in items], "alerts") + f'<ul class="legend-list">{legend}</ul>',
-                    round_link("/suspicious", "authentic but suspicious readings"))
-
-    def funnel_card():
-        f = reader.funnel()
-        if not f["readings"]:
-            return card("Evidence funnel", "From readings to action", '<p class="empty">No decisions yet.</p>')
-        steps = [("Readings", f["readings"], "variables decided"), ("Layer 1 valid", f["valid"], "signature, sequence, time"),
-                 ("Scored by Layer 3", f["scored"], "past the warm-up"), ("Alerted", f["alerted"], "p-value under alpha")]
-        # Replaced values are not a subset of the alerts: a held sensor has all its variables imputed or withheld.
-        foot = (f'<div class="minis two"><div class="mini"><span>Imputed or withheld</span><b>{f["replaced"]:,}</b>'
-                '<small>values not released raw</small></div>'
-                f'<div class="mini"><span>Raw values kept</span><b>{(1 - f["replaced"] / max(f["readings"], 1)) * 100:.2f}%</b>'
-                '<small>released as signed</small></div></div>')
-        return card("Evidence funnel", "How much evidence reaches each layer", funnel(steps) + foot)
-
-    def watch_card():
-        rows = reader.watchlist(6)
-        current = {d["sensor_id"]: d for d in reader.latest()}
-        if not rows:
-            return card("Watchlist", "Sensors held at some tick", '<p class="empty">No sensor was ever held.</p>')
-        top = max(r["held"] for r in rows) or 1
-        items = "".join(
-            f'<li><div class="watch-head">{sensor_link(r["sensor_id"])}{badge(current.get(r["sensor_id"], {}).get("state", "trusted"))}</div>'
-            f'<div class="progress {"quarantined" if r["quarantined"] else "suspicious"}"><span style="width:{r["held"] / top * 100:.0f}%"></span></div>'
-            f'<small>held {round(r["held"] / TICKS_PER_HOUR, 1):g} h · quarantined {round(r["quarantined"] / TICKS_PER_HOUR, 1):g} h · last {short_ts(r["last"])}</small></li>'
-            for r in rows)
-        return card("Watchlist", "Sensors held longest over the whole log", f'<ul class="watch">{items}</ul>',
-                    round_link("/sensors", "all sensors"))
-
-    def activity_card(latest_ts, limit=7):
+    def activity_rows(limit=12):
         items = []
         for d in reader.decisions(where="json_extract(payload, '$.state') != json_extract(payload, '$.previous_state')",
                                   limit=limit):
-            items.append((d["ts"], d.get("state"), d["sensor_id"],
-                          f'{badge(d.get("previous_state"))}<span class="to">→</span>{badge(d.get("state"))}'))
+            items.append((d["ts"], d["sensor_id"], f'{badge(d.get("previous_state"))} → {badge(d.get("state"))}', "state change"))
         for x in reader.events(["provenance_event", *RELEASE_KINDS], limit=limit):
-            verb = "rejected" if x.get("status") in PROVENANCE_FAILURES | {"unknown_sensor", "malformed"} else "noted"
-            text = (f'Layer 1 {verb} {e(x.get("quantity"))}: {e(x.get("status"))}' if x["kind"] == "provenance_event"
-                    else f'{e(x["kind"].replace("_", " "))} by {e(x.get("analyst", "")) or "—"}')
-            items.append((x["ts"], "quarantined" if x["kind"] == "provenance_event" else "trusted", x.get("sensor_id"), text))
+            if x["kind"] == "provenance_event":
+                verb = "rejected" if x.get("status") in PROVENANCE_FAILURES | {"unknown_sensor", "malformed"} else "noted"
+                items.append((x["ts"], x.get("sensor_id"), f'Layer 1 {verb} {e(x.get("quantity"))}: {e(x.get("status"))}', "Layer 1"))
+            else:
+                items.append((x["ts"], x.get("sensor_id"), f'{e(x["kind"].replace("_", " "))} by {e(x.get("analyst", "")) or "—"}', "analyst"))
         items.sort(key=lambda i: str(i[0]), reverse=True)
-        ics = {"trusted": "shield", "suspicious": "suspicious", "quarantined": "provenance"}
-        lis = "".join(f'<li><span class="act-ico {e(st)}">{icon(ics.get(st, "activity"), 14)}</span>'
-                      f'<div>{sensor_link(sid) if sid else ""}<div class="act-text">{text}</div></div>'
-                      f'<time title="{short_ts(ts)} UTC">{e(ago(ts, latest_ts))}</time></li>'
-                      for ts, st, sid, text in items[:limit])
-        return card("Live activity", "State changes and analyst actions",
-                    f'<ul class="activity">{lis}</ul>' if lis else '<p class="empty">Nothing happened yet.</p>',
-                    '<span class="state-pill ok"><i></i>Live</span>')
+        return [[short_ts(ts), sensor_link(sid) if sid else "—", e(src), text] for ts, sid, text, src in items[:limit]]
 
-    def week_card(series, selected_day=""):
-        days = {}
-        for r in series:
-            x = days.setdefault(interval_day(r["ts"]).isoformat(), {"changes": 0, "alerts": 0, "held": 0, "q": 0})
-            x["changes"] += r["changes"] or 0
-            x["alerts"] += r["alerted"] or 0
-            x["held"] = max(x["held"], (r["suspicious"] or 0) + (r["quarantined"] or 0))
-            x["q"] = max(x["q"], r["quarantined"] or 0)
-        recent = sorted(days)[-7:]
-        if not recent:
-            return ""
-        pick = selected_day if selected_day in recent else recent[-1]
-        pills = ""
-        for d in recent:
-            x = days[d]
-            level = "quarantined" if x["q"] else "suspicious" if x["held"] else "trusted"
-            dots = "".join(f'<i class="{level}"></i>' for _ in range(min(3, max(1, (x["changes"] + 1) // 2))))
-            dt = date.fromisoformat(d)
-            pills += (f'<a class="day {"on" if d == pick else ""}" href="?{e(urlencode({"day": d}))}#week">'
-                      f'<small>{dt:%a}</small><b>{dt.day}</b><span class="dots">{dots}</span></a>')
-        x = days[pick]
-        facts = [("State changes", x["changes"]), ("Alerted decisions", x["alerts"]),
-                 ("Most held at once", x["held"]), ("Most quarantined at once", x["q"])]
-        rows = "".join(f"<li><span>{e(a)}</span><b>{b}</b></li>" for a, b in facts)
-        return card("Last 7 days", f"{date.fromisoformat(pick):%A %d %B} · dots: worst state that day",
-                    f'<div class="days">{pills}</div><ul class="facts">{rows}</ul>', attrs=' id="week"')
-
-    def audit_card(chain):
-        kinds = reader._memo("kinds", reader.kinds)
-        head = reader._query("SELECT seq, ts, kind, hash FROM audit_log ORDER BY seq DESC LIMIT 1")
-        anchor_text = {"ok": "matches", "unanchored": "no anchor file", "truncated": "entries deleted",
-                       "anchor_mismatch": "does not match", "broken": "chain broken"}.get(chain.anchor, chain.anchor)
-        facts = [("Hash chain", f'<span class="state-pill {"ok" if chain.ok else "critical"}"><i></i>{e(chain.label)}</span>'),
-                 ("Head anchor", f'<span class="state-pill {"ok" if chain.healthy else "critical"}"><i></i>{e(anchor_text)}</span>')]
-        if head:
-            seq, ts, kind, digest = head[0]
-            facts += [("Head entry", f'<span class="mono">#{seq:,} · {e(str(digest)[:12])}…</span>'),
-                      ("Written", f"{e(kind.replace('_', ' '))} · {short_ts(ts)}")]
-        top = max((n for _, n in kinds), default=1)
-        bars = "".join(f'<li><span>{e(k.replace("_", " "))}</span><div class="progress kind"><span style="width:'
-                       f'{max(2, n / top * 100):.0f}%"></span></div><b>{compact(n)}</b></li>' for k, n in kinds)
-        rows = "".join(f"<li><span>{a}</span>{b}</li>" for a, b in facts)
-        return card("Audit trail", "Hash-chained, append-only evidence",
-                    f'<ul class="facts">{rows}</ul><ul class="kinds">{bars}</ul>', round_link("/audit", "open the audit log"))
+    def tabs_block(latest, tab):
+        held = sorted((d for d in latest if d.get("state") != "trusted"),
+                      key=lambda d: (rank(d.get("state")), d.get("trust_score", 0), d["sensor_id"]))
+        attention = [[sensor_link(d["sensor_id"]), badge(d.get("state")), e(d.get("cause") or "—"), trust_bar(d.get("trust_score")),
+                      f'{d.get("alert_count_long", 0)}', f'{d.get("provenance_failures_recent", 0)}', short_ts(d["ts"])] for d in held]
+        watch = [[sensor_link(r["sensor_id"]), f'{round(r["held"] / TICKS_PER_HOUR, 1):g} h',
+                  f'{round(r["quarantined"] / TICKS_PER_HOUR, 1):g} h', short_ts(r["last"])] for r in reader.watchlist(8)]
+        panels = [
+            ("attention", f"Needs attention <b>{len(held)}</b>",
+             table(["sensor", "state", "cause", "trust", f"alerts {limits.hours(limits.long_window)}",
+                    f"L1 failures {limits.hours(limits.provenance_window)}", "last decision"], attention)
+             if attention else '<p class="empty">Every sensor is trusted at the last tick.</p>'),
+            ("activity", "Recent activity", table(["time (UTC)", "sensor", "source", "event"], activity_rows())),
+            ("watchlist", "Held longest", table(["sensor", "held", "quarantined", "last held"], watch)
+             if watch else '<p class="empty">No sensor was ever held.</p>'),
+        ]
+        tab = tab if tab in {k for k, _, _ in panels} else "attention"
+        heads = "".join(f'<a class="tab {"on" if k == tab else ""}" href="?{e(urlencode({"tab": k}))}#tabs" data-tab="{k}"'
+                        f' role="tab" aria-selected="{"true" if k == tab else "false"}">{lbl}</a>' for k, lbl, _ in panels)
+        bodies = "".join(f'<div class="tab-panel" data-panel="{k}" role="tabpanel"{"" if k == tab else " hidden"}>{html}</div>'
+                         for k, _, html in panels)
+        return f'<section class="tabs-block" id="tabs"><nav class="tabs" role="tablist">{heads}</nav>{bodies}</section>'
 
     @app.get("/", response_class=HTMLResponse)
-    def overview(request: Request, range: str = "7d", metric: str = "held", day: str = ""):  # noqa: A002 - query name
+    def overview(request: Request, range: str = "48h", tab: str = "attention"):  # noqa: A002 - query name
         if not reader.exists():
             return missing()
         if {"state", "cause", "q", "sort"} & set(request.query_params):     # old overview filter links
@@ -1129,15 +921,14 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
         latest = reader.latest()
         if not latest:
             return render("Overview", "/", '<p class="empty">No trust decisions yet.</p>', chain=chain)
-        range = range if range in TREND_RANGES else "7d"  # noqa: A001
-        metric = metric if metric in TREND_METRICS else "held"
+        range = range if range in TREND_RANGES else "48h"  # noqa: A001
         series = reader.network_series()
-        body = (hero(latest, series)
-                + f'<div class="row main">{trend_card(series, range, metric)}{gauge_card(latest)}</div>'
-                + kpi_row(latest, series, chain)
-                + action_row(latest, series, chain)
-                + f'<div class="row three">{variables_card()}{funnel_card()}{watch_card()}</div>'
-                + f'<div class="row three">{activity_card(max(d["ts"] for d in latest))}{week_card(series, day)}{audit_card(chain)}</div>')
+        last = max(d["ts"] for d in latest)
+        head = (f'<div class="dash-head"><div><h2>Network overview</h2><p>Last decision {short_ts(last)} UTC</p></div>'
+                f'<a class="btn ghost" href="/map">{icon("map", 15)}Sensor map</a></div>')
+        body = (global_hero(latest) + head
+                + f'<div class="tiles">{trust_tile(latest)}{detection_tile(series)}{integrity_tile(chain)}</div>'
+                + evidence_chart(series, range) + tabs_block(latest, tab))
         return render("Overview", "/", body, chain=chain)
 
     # ------------------------------------------------------------------------------------- sensors
@@ -1270,6 +1061,38 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
 
     # ------------------------------------------------------------------------------------- map
 
+    def atlas(stations, decided):
+        """Map intro: a dotted world that zooms into Austria (static/motion.js), then pins drop on the
+        WegenerNet Feldbach region and on Vienna (GeoSphere Austria, the network check's reference).
+        Without JavaScript it shows the zoomed-in view with both pins. Positions are equirectangular:
+        world map lon -180..180, lat 83..-57; the inset window lon 0.45..26.15, lat 52.6..42.6."""
+        pin = ('<svg class="pin-svg" viewBox="0 0 28 36" aria-hidden="true"><path d="M14 35s11-11.6 11-20.5C25 7.6 '
+               '20.1 3 14 3S3 7.6 3 14.5C3 23.4 14 35 14 35z"/><circle cx="14" cy="14.5" r="5"/></svg>')
+        world = lambda lon, lat: f"left:{(lon + 180) / 360 * 100:.2f}%;top:{(83 - lat) / 140 * 100:.2f}%"      # noqa: E731
+        inset = lambda lon, lat: f"left:{(lon - 0.45) / 25.7 * 100:.2f}%;top:{(52.6 - lat) / 10 * 100:.2f}%"  # noqa: E731
+        facts = [(f"{stations}", "stations"), ("1.5 km", "per block"), ("5 min", "per decision"), (f"{decided}", "decided now")]
+        facts_html = "".join(f"<li><b>{e(v)}</b><span>{e(lbl)}</span></li>" for v, lbl in facts)
+        return (
+            '<section class="atlas card-x" id="atlas"><div class="atlas-copy">'
+            '<span class="eyebrow"><i></i>Where the sensors are</span>'
+            "<h2>From the world to Feldbach, Austria</h2>"
+            f"<p>The monitored network is the WegenerNet grid in south-east Styria: {stations} stations, one every 1.5 km, "
+            "each decided every 5 minutes. Independent GeoSphere Austria stations are the reference for the network-wide "
+            "check.</p>"
+            f'<ul class="atlas-facts">{facts_html}</ul>'
+            f'<div class="atlas-actions"><a class="btn dark" href="#map" data-fly>{icon("map", 15)}Fly to the network</a>'
+            '<button type="button" class="btn ghost" data-replay>Replay</button></div></div>'
+            '<div class="atlas-stage" data-atlas role="img" aria-label="World map zooming into Austria; pins on the '
+            'Feldbach region and on Vienna">'
+            f'<div class="atlas-world"><img src="{asset("img/world-dots.svg")}" alt="" decoding="async">'
+            f'<span class="atlas-ping" style="{world(13.3, 47.6)}"></span></div>'
+            f'<div class="atlas-inset"><img src="{asset("img/europe-dots.svg")}" alt="" decoding="async">'
+            f'<span class="atlas-pin main" style="{inset(15.9, 46.95)}">{pin}<span class="atlas-label">Feldbach region'
+            f'<small>{stations} stations · WegenerNet</small></span></span>'
+            f'<span class="atlas-pin ref" style="{inset(16.37, 48.21)}">{pin}<span class="atlas-label up">Vienna'
+            '<small>GeoSphere Austria · reference</small></span></span>'
+            '<span class="atlas-country">AUSTRIA</span></div></div></section>')
+
     @app.get("/map", response_class=HTMLResponse)
     def sensor_map():
         if not reader.exists():
@@ -1283,12 +1106,10 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
                           f'<i class="swatch {s}"></i>{label}<b data-count="{s}">0</b></label>'
                           for s, label in [*((s, s) for s in STATES), ("nodata", "no data")])
         fallback = grid_map(latest)
-        basemap = ("Background map: © OpenStreetMap contributors, loaded by your browser from "
-                   f'<span class="mono">{e(tiles.split("/{z}")[0])}</span>. Switch it off in the layer menu (top right).'
-                   if tiles else "No background map (CIS_MAP_TILES=off): nothing is loaded from outside this server.")
         located = sensor_features(latest, network_ids)["properties"]
         total = located["network"] + located["outside_network"]
-        body = (f'<div class="title-row"><h2>Sensor map</h2><span class="muted">{total} sensors '
+        body = (atlas(located["network"], located["decided"])
+                + f'<div class="title-row"><h2>Sensor map</h2><span class="muted">{total} sensors '
                 f'({located["network"]} in the monitored grid, {located["decided"]} with a Layer 4 decision) · '
                 "hover for a quick look, click to pin</span></div>"
                 '<div class="map-layout"><div class="map-wrap">'
@@ -1304,8 +1125,7 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
                 '<div class="map-list-head"><h3>Sensors <span class="muted small">worst first</span></h3>'
                 '<input id="map-search" type="search" placeholder="filter id" aria-label="filter sensors"></div>'
                 '<ul id="map-list" class="map-list"></ul>'
-                '<p id="map-unlocated" class="muted small"></p><p id="map-status" class="muted small"></p></aside></div>'
-                f'<p class="note small">{basemap}</p>')
+                '<p id="map-unlocated" class="muted small"></p><p id="map-status" class="muted small"></p></aside></div>')
         return render("Map", "/map", body, refresh=0, chain=chain, head=head)
 
     @app.get("/api/map")

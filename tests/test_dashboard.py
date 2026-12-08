@@ -30,7 +30,7 @@ def test_pages_render_states_chain_and_scenarios(demo_db):
     client = TestClient(create_app(demo_db))
     home = client.get("/")
     assert home.status_code == 200 and "text/html" in home.headers["content-type"]
-    assert "Demo:" in home.text and "verified" in home.text
+    assert "Demo:" not in home.text and "chain-pill" not in home.text
     assert 'class="badge quarantined">quarantined' in home.text and "grid_y008_x038" in home.text
     detail = client.get("/sensors/grid_y023_x023?quantity=T_z300m")
     assert detail.status_code == 200 and "Layer 3 alert" in detail.text
@@ -114,32 +114,43 @@ def test_missing_database(tmp_path):
 
 # ---------------------------------------------------------------------------------------------- UX upgrade
 
-def test_console_overview_trend_gauge_kpis_and_sidebar(demo_db):
+def test_overview_hero_tiles_chart_and_tabs(demo_db):
     from dashboard.app import AuditReader
     client = TestClient(create_app(demo_db))
     home = client.get("/").text
-    for part in ('class="side"', 'class="topbar"', 'class="trend-chart"', 'class="gauge"', 'class="funnel"',
-                 'class="rings"', "Network integrity", "Last 7 days", "Watchlist", "Audit trail", 'class="count"'):
+    for part in ('class="topnav"', 'class="topbar"', 'class="global"', "globe-dots.svg", 'class="pillars"',
+                 "Sensor trust", "Detection", "Integrity", 'class="stackbar"', 'class="bars"', 'class="tabs"',
+                 'data-panel="attention"', 'data-panel="activity"', 'data-panel="watchlist"', 'class="count"'):
         assert part in home, part
-    assert home.count('class="kpi ') == 4 and home.count('class="action ') == 6
+    assert home.count('class="tile ') == 3
     funnel = AuditReader(demo_db).funnel()
     assert funnel["readings"] >= funnel["valid"] >= funnel["scored"] >= funnel["alerted"] > 0
     assert set(AuditReader(demo_db).alerts_by_variable()) <= {"temperature_c", "relative_humidity_pct", "precip_mm_5min"}
-    for metric in ("held", "alerts", "trust"):
-        for span in ("24h", "48h", "7d", "all"):
-            page = client.get("/", params={"metric": metric, "range": span})
-            assert page.status_code == 200 and 'class="seg on"' in page.text
-    assert client.get("/", params={"metric": "<x>", "range": "<y>", "day": "<z>"}).status_code == 200
+    for span in ("24h", "48h", "7d", "all"):
+        page = client.get("/", params={"range": span})
+        assert page.status_code == 200 and 'class="seg on"' in page.text
+    for tab in ("attention", "activity", "watchlist"):
+        page = client.get("/", params={"tab": tab}).text
+        assert f'data-panel="{tab}" role="tabpanel">' in page                  # the chosen panel is not hidden
+    assert client.get("/", params={"range": "<y>", "tab": "<z>", "metric": "<x>"}).status_code == 200
     series = AuditReader(demo_db).network_series()
     assert series and all(r["sensors"] == r["trusted"] + r["suspicious"] + r["quarantined"] for r in series)
     assert any(r["l1_failures"] for r in series) and any(r["changes"] for r in series)
     assert AuditReader(demo_db).watchlist()[0]["held"] > 0
 
 
+def test_console_has_no_placeholder_chrome(demo_db):
+    """No fake signed-in user and no footer boilerplate on any page."""
+    client = TestClient(create_app(demo_db))
+    for path in ("/", "/sensors", "/map", "/audit"):
+        text = client.get(path).text
+        assert "Layer 4 console" not in text and 'class="avatar"' not in text and "<footer" not in text, path
+
+
 def test_overview_feed_and_sensors_page_grid_filters(demo_db):
     client = TestClient(create_app(demo_db))
     home = client.get("/").text
-    assert "Live activity" in home and "Layer 1 rejected" in home
+    assert "Recent activity" in home and "Layer 1 rejected" in home
     page = client.get("/sensors").text
     assert 'class="gridmap"' in page and page.count('class="cell"') == 9
     p = TrustPolicy()

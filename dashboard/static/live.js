@@ -76,10 +76,12 @@
       const doc = new DOMParser().parseFromString(html, "text/html");
       const main = doc.querySelector("main");
       const pill = doc.getElementById("chain-pill");
+      document.dispatchEvent(new CustomEvent("l4:before-swap"));      // motion.js remembers the shown numbers
       if (main) document.querySelector("main").replaceWith(main);
       if (pill) document.getElementById("chain-pill").replaceWith(pill);
       const side = doc.getElementById("side");
       if (side && document.getElementById("side")) document.getElementById("side").replaceWith(side);
+      document.dispatchEvent(new CustomEvent("l4:swapped"));          // motion.js rolls them to the new values
       version = next;
       body.classList.add("updated");
       setTimeout(() => body.classList.remove("updated"), 1200);

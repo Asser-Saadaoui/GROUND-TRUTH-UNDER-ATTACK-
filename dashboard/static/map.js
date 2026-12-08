@@ -42,6 +42,24 @@
   let selected = null;
   let fitted = false;
   let version = null;
+  let network = null;                // bounds of the monitored grid, once loaded
+  const AUSTRIA = [47.6, 13.3];
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // "Fly to the network" (intro card): from Austria down to the grid, the way the intro card zooms in.
+  function fly() {
+    if (!network) return;
+    if (still) { map.fitBounds(network, { padding: [24, 24], animate: false }); return; }
+    map.flyToBounds(network, { padding: [24, 24], duration: 2.4, easeLinearity: 0.2 });
+  }
+  document.addEventListener("l4:fly", () => {
+    if (!network) return;
+    if (el.dataset.tiles && !still) {
+      map.setView(AUSTRIA, 7, { animate: false });
+      setTimeout(fly, 700);                       // after the page has scrolled to the map
+    } else {
+      fly();
+    }
+  });
 
   // ------------------------------------------------------------------------------------------ details
   function tip(p) {
@@ -243,7 +261,19 @@
     if (!res.ok) throw new Error(res.statusText);
     const geo = await res.json();
     if (!fitted && geo.features.length) {
-      map.fitBounds(L.geoJSON(geo).getBounds(), { padding: [24, 24], animate: false });
+      const bounds = L.geoJSON(geo).getBounds();
+      network = bounds;
+      // With a basemap the first view is Austria, and the map flies down to the network once it is on
+      // screen (the intro card above zooms from the world to Austria first). Without a basemap, or with
+      // reduced motion or a sensor in the URL, it simply fits the network.
+      if (el.dataset.tiles && !still && !location.hash) {
+        map.setView(AUSTRIA, 7, { animate: false });
+        new IntersectionObserver((entries, obs) => {
+          if (entries.some((en) => en.isIntersecting)) { obs.disconnect(); setTimeout(fly, 250); }
+        }, { threshold: 0.5 }).observe(el);
+      } else {
+        map.fitBounds(bounds, { padding: [24, 24], animate: false });
+      }
     }
     const ids = geo.features.map((f) => f.properties.sensor_id).sort().join("|");
     const same = ids === [...items.keys()].sort().join("|");
