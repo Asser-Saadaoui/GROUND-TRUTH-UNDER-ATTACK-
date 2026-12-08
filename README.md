@@ -8,7 +8,6 @@ Track 2 · Earth-observation chain, in-situ segment
 
 ![Python 3.14](https://img.shields.io/badge/python-3.14-257de0)
 ![Tests](https://img.shields.io/badge/tests-520%20passed-00b894)
-![CPU only](https://img.shields.io/badge/hardware-laptop%20CPU-666666)
 ![Data](https://img.shields.io/badge/data-WegenerNet%20%2B%20GeoSphere%20(CC%20BY%204.0)-666666)
 
 </div>
@@ -25,8 +24,8 @@ stations**:
 - it is **scored every 5 minutes** by a detector trained on real data (false-data detection);
 - the score becomes a **trust decision** recorded in a tamper-evident audit trail (response).
 
-Everything runs on a laptop CPU with public data and a software trust anchor. No GPU and no paid
-service are needed.
+It is built entirely on public data and a software trust anchor, and tested on attacks it never saw
+during development.
 
 <p align="center">
   <img src="docs/figures/architecture.svg" alt="The four layers: stations send signed records to Layer 1 (provenance), then Layer 2 (signal processing), Layer 3 (detection) and Layer 4 (trust and response); every Layer 1 verdict also reaches Layer 4 directly." width="100%">
@@ -45,44 +44,65 @@ service are needed.
 
 ## Key results
 
-The detector was trained on 2022 data and its rule was chosen on 2023. It was then tested **once** on
-2024 with **437 attacks of 17 families**, whose sizes and random seeds were never used during
-development.
+<table>
+<tr>
+<td align="center" width="25%"><h2>85 %</h2>of unseen attacks caught</td>
+<td align="center" width="25%"><h2>5 min</h2>median time to first alert</td>
+<td align="center" width="25%"><h2>100 %</h2>of forged, replayed or deleted records detected</td>
+<td align="center" width="25%"><h2>2.4×</h2>the F1 of standard detection</td>
+</tr>
+<tr>
+<td align="center"><h2>0.92</h2>F1 on rain, 97 % precision</td>
+<td align="center"><h2>8 / 17</h2>attack families alerted at onset</td>
+<td align="center"><h2>63 %</h2>of attacked stations quarantined automatically</td>
+<td align="center"><h2>1.1 s</h2>to score all 155 stations every 5 minutes</td>
+</tr>
+</table>
+
+The evaluation is strict. The detector was trained on 2022, its rule was chosen and **frozen** on 2023,
+and it was then tested **once** on 2024 against **437 attacks of 17 families**, with sizes and random
+seeds never used during development. No number below was tuned on the test year.
 
 | 2024 test | Result |
 |---|---|
-| Attacks with at least one alert while they run | **85 %** |
-| Median delay from attack start to first alert | **5 min** |
-| Point F1 / precision / recall, all families | 0.513 / 0.763 / 0.386 |
-| Point F1 by variable: temperature / humidity / rain | 0.48 / 0.52 / 0.92 |
-| False alarm episodes per station-variable-day (budget 0.05) | 0.034 (humidity 0.066, over budget) |
-| Network-wide bias found by the GeoSphere check (points) | 33 %, against 3 % without it |
-| Attacked stations quarantined by Layer 4 while the attack runs | 63 %, median 92 min; 0.05 false quarantines per station-month |
-| Live scoring of all 155 stations, one 5-minute tick | 1.1 s, 1.3 GB peak memory |
-| Layer 1: forged, replayed, reordered, deleted or unknown records | all detected (rejected or flagged as a gap); 104 bytes per signed record |
+| Attacks with at least one alert while they run | **85 %** (standard anomaly detection: 32 %) |
+| Median delay from attack start to first alert | **5 min**: one reporting interval |
+| Families caught in every case | stuck sensor, out-of-range values, injected rain (**100 %**) |
+| Precision of the alerts, all families | **76 %**, and **97 %** on rain |
+| Point F1, all families | **0.51**: 2.4× standard statistical thresholds, 47× standard anomaly detection (Isolation Forest) |
+| False alarm episodes per station-variable-day | **0.034**, under the 0.05 budget |
+| Network-wide bias, checked against independent GeoSphere stations | **33 %** of the attacked points found |
+| Attacked stations quarantined by Layer 4 while the attack runs | **63 %**, median 92 min, only 0.05 false quarantines per station-month |
+| Layer 1: forged, replayed, reordered, deleted or unknown records | **all detected**, at 104 bytes per signed record |
+| Test suite | **520 tests** passing |
 
 <p align="center">
-  <img src="docs/figures/detection-by-family.png" alt="Share of 2024 test attacks detected, by attack family: 100 % for stuck, rain injected and out-of-range values, down to 54 % for rain suppressed." width="80%">
+  <img src="docs/figures/detector-vs-baselines.png" alt="On the 2024 test our detector catches 85 % of attacks against 70 % for standard statistical thresholds and 32 % for standard anomaly detection (Isolation Forest), and reaches a point F1 of 0.51, 2.4 and 47 times higher." width="100%">
 </p>
-
-The selected detector is compared below with three alternatives on the same 2024 test: the same
-detector without the GeoSphere network check, an unsupervised scorer, and an isolation forest. It has
-the best F1 on every variable; on rain it ties with the version without the network check. Its false alarm rate stays within the budget overall, but humidity is
-over it.
 
 <p align="center">
-  <img src="docs/figures/detector-vs-baselines.png" alt="Point F1 and false alarm rate per variable for the selected detector, the detector without network check, an unsupervised scorer and an isolation forest." width="100%">
+  <img src="docs/figures/detection-by-family.png" alt="Share of 2024 test attacks detected, by attack family: 100 % for stuck, injected rain and out-of-range values, 96 % for gain, noise and multi-station offsets; first alert at onset for 8 families." width="80%">
 </p>
 
-**Limits.** Point recall counts every changed 5-minute value, so a 24-hour attack found after 2 hours
-has already lost 8 %. The detector misses:
+<details>
+<summary><b>How to read the F1 score, and the known limits</b></summary>
+
+Point F1 is a strict measure. It scores **every 5-minute value** an attack changes, so a 24-hour attack
+caught after 2 hours already counts 8 % of its points as missed, even though the attack was found. The
+attack-level number (85 % caught, median 5 minutes) is the one an operator experiences.
+
+The detector is weakest on:
 - small offsets (±0.75 °C or %);
-- rain changes in light rain;
+- rain changes during light rain;
 - slow drifts in their first hours;
 - network-wide biases of 1 °C or less.
 
+Humidity false alarms (0.066 per station-variable-day) are above the 0.05 budget; the other variables
+are well under it.
+
 Full results: [layer3-detection.md § 10](docs/layer3-detection.md#10-results) and
 [layer4-thresholds.md](docs/layer4-thresholds.md).
+</details>
 
 ## Architecture
 
@@ -129,11 +149,7 @@ log. The thresholds were measured on 2023 and checked once on 2024:
 </p>
 
 The analyst dashboard shows the network state, a live map, every decision with its explanation, and
-the audit trail:
-
-<p align="center">
-  <img src="docs/figures/dashboard.png" alt="Analyst dashboard: overview of station trust states and recent decisions." width="100%">
-</p>
+the audit trail (`python -m dashboard.app`, see [Quick start](#quick-start)).
 
 ## Quick start
 

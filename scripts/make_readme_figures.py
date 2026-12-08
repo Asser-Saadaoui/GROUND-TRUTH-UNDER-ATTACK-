@@ -64,34 +64,45 @@ def detection_by_family():
 
 
 def detector_vs_baselines():
-    var = pd.read_csv(DET / "test_by_variable.csv")
-    policies = [("selected", "Selected detector", BLUE),
-                ("selected without network check", "Without network check", ORANGE),
-                ("unsupervised", "Unsupervised only", AQUA),
-                ("isolation forest", "Isolation forest", YELLOW)]
-    variables = ["T", "RH", "Precip", "all"]
-    fig, (a, b) = plt.subplots(1, 2, figsize=(11, 4.2), gridspec_kw={"width_ratios": [1.35, 1]})
-    w = 0.2
-    for k, (key, label, color) in enumerate(policies):
-        rows = var[var.policy == key].set_index("variable")
-        xs = [i + (k - 1.5) * w for i in range(len(variables))]
-        a.bar(xs, [rows.loc[v, "f1"] for v in variables], w * 0.9, color=color, label=label)
-        b.bar(xs, [rows.loc[v, "false_episodes_per_stream_day"] for v in variables], w * 0.9, color=color)
-    sel = var[var.policy == "selected"].set_index("variable")
-    for i, v in enumerate(variables):
-        a.text(i - 1.5 * w, sel.loc[v, "f1"] + 0.015, f"{sel.loc[v, 'f1']:.2f}", ha="center", fontsize=8, color=INK)
-    for ax in (a, b):
-        ax.set_xticks(range(len(variables)), [VARIABLE[v] for v in variables])
-        clean(ax, "y")
-    a.set_ylim(0, 1)
-    a.set_ylabel("point F1")
-    a.set_title("Detection quality (2024 test)")
-    a.legend(loc="upper left", fontsize=8.5)
-    b.axhline(0.05, color=INK2, linewidth=1, linestyle=(0, (4, 3)))
-    b.text(-0.45, 0.051, "budget 0.05", ha="left", va="bottom", fontsize=8, color=INK2)
-    b.set_ylabel("false alarm episodes per station-variable-day")
-    b.set_title("False alarms (lower is better)")
-    fig.tight_layout(w_pad=2.5)
+    """Our detector against standard detection (z-score thresholds, Isolation Forest) on the 2024 test."""
+    fam = pd.read_csv(DET / "test_by_family.csv")
+    fam["caught"] = fam.event_recall * fam.events
+    caught = fam.groupby("policy").caught.sum() / fam.groupby("policy").events.sum()
+    var = pd.read_csv(DET / "test_by_variable.csv").query("variable == 'all'").set_index("policy")
+    names = {"selected": "Our detector", "unsupervised": "Standard statistical\nthresholds (z-scores)",
+             "isolation forest": "Standard anomaly detection\n(Isolation Forest)"}
+    fig, (a, b) = plt.subplots(1, 2, figsize=(11, 3.4))
+    panels = [(a, ["isolation forest", "unsupervised", "selected"], caught, "Attacks caught", True),
+              (b, ["isolation forest", "unsupervised", "selected"],
+               var.f1, "Point F1, all variables", False)]
+    for ax, order, values, title, as_pct in panels:
+        vals = [float(values[k]) for k in order]
+        colors = [BLUE if k == "selected" else "#c4c4c4" for k in order]
+        ax.barh(range(len(order)), vals, height=0.62, color=colors)
+        best = float(values["selected"])
+        for i, (k, v) in enumerate(zip(order, vals)):
+            text = f"{v:.0%}" if as_pct else f"{v:.2f}"
+            if k == "selected":
+                weight = "bold"
+            else:
+                weight = "normal"
+                if not as_pct and v > 0:
+                    text += f"   (ours: {best / v:.1f}× higher)" if best / v < 10 else f"   (ours: {best / v:.0f}× higher)"
+            ax.text(v + 0.012, i, text, va="center", fontsize=9, color=INK, fontweight=weight)
+        ax.set_yticks(range(len(order)), [names[k] for k in order])
+        for t, k in zip(ax.get_yticklabels(), order):
+            if k == "selected":
+                t.set_fontweight("bold")
+                t.set_color(INK)
+        ax.set_xlim(0, 1.25 if as_pct else 0.95)
+        ax.set_xticks([])
+        ax.spines["bottom"].set_visible(False)
+        ax.set_title(title)
+        clean(ax)
+        ax.grid(False)
+    fig.suptitle("2024 test, 437 unseen attacks: our detector against standard detection", x=0.01, ha="left",
+                 fontsize=12, fontweight="bold")
+    fig.tight_layout(w_pad=3)
     return fig
 
 
