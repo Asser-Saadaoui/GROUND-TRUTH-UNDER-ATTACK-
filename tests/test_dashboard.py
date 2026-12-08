@@ -118,7 +118,7 @@ def test_overview_hero_tiles_chart_and_tabs(demo_db):
     from dashboard.app import AuditReader
     client = TestClient(create_app(demo_db))
     home = client.get("/").text
-    for part in ('class="topnav"', 'class="topbar"', 'class="global"', "globe-dots.svg", 'class="pillars"',
+    for part in ('class="rail"', 'class="topbar"', 'class="global"', "globe-dots.svg", 'class="pillars"',
                  "Sensor trust", "Detection", "Integrity", 'class="stackbar"', 'class="bars"', 'class="tabs"',
                  'data-panel="attention"', 'data-panel="activity"', 'data-panel="watchlist"', 'class="count"'):
         assert part in home, part
@@ -263,7 +263,7 @@ def test_grid_map_is_compact_for_sparse_indices():
 def test_map_page_and_geojson(demo_db):
     client = TestClient(create_app(demo_db))
     page = client.get("/map").text
-    assert 'href="/map" class="active"' in page
+    assert 'href="/map" class="rail-item active"' in page
     assert "/static/vendor/leaflet/leaflet.js" in page and "/static/map.js" in page
     assert 'data-tiles="https://tile.openstreetmap.org/{z}/{x}/{y}.png"' in page and "OpenStreetMap" in page
     assert "<noscript>" in page and 'class="gridmap"' in page                 # works without JavaScript

@@ -2,12 +2,19 @@
 // then five strips lift away in turn to uncover the dashboard. Plays once per browser session (the inline
 // script in <head> marks later pages "intro-seen" before they paint), never with prefers-reduced-motion,
 // and a click or key press skips it. Without JavaScript the panel is never shown.
+// Loaded without defer from <head>, so the gate below runs before the first paint.
 (() => {
   const root = document.documentElement;
+  let seen = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  try { seen = seen || !!sessionStorage.getItem("gt-intro"); sessionStorage.setItem("gt-intro", "1"); } catch (e) { /* plays each time */ }
+  if (seen) return;
+  root.classList.add("intro-play");
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", play, { once: true });
+  else play();
+
+  function play() {
   const el = document.getElementById("intro");
-  if (!el) return;
-  if (root.classList.contains("intro-seen")) { el.remove(); return; }
-  try { sessionStorage.setItem("gt-intro", "1"); } catch (e) { /* private mode: plays each time, fine */ }
+  if (!el) { root.classList.remove("intro-play"); return; }
 
   const num = document.getElementById("intro-num");
   const bar = document.getElementById("intro-bar");
@@ -42,9 +49,10 @@
     el.classList.add("out");
     root.classList.remove("intro-on");
     root.classList.add("intro-reveal");
-    setTimeout(() => { el.remove(); root.classList.remove("intro-reveal"); }, 1300);
+    setTimeout(() => { el.remove(); root.classList.remove("intro-reveal"); }, 1600);
   }
   const skip = () => { if (!done) finish(); };
   el.addEventListener("click", skip);
   window.addEventListener("keydown", skip, { once: true });
+  }
 })();

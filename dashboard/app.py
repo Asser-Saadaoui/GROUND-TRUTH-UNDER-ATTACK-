@@ -585,6 +585,7 @@ NAV_GROUPS = [("Monitor", [("/", "Overview", "overview"), ("/sensors", "Sensors"
                                ("/suspicious", "Authentic but suspicious", "suspicious"),
                                ("/release", "Analyst release", "release")]),
               ("Evidence", [("/audit", "Audit log", "audit")])]
+RAIL_ICONS = {"Investigate": "search"}
 SHORT_LABELS = {"/provenance": "Provenance", "/suspicious": "Suspicious", "/release": "Release", "/audit": "Audit"}
 TREND_RANGES = {"24h": DAY, "48h": 2 * DAY, "7d": 7 * DAY, "all": None}
 VARIABLE_LABELS = {"temperature_c": "Temperature", "relative_humidity_pct": "Humidity", "precip_mm_5min": "Precipitation"}
@@ -662,18 +663,36 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
                     "trusted": states.get("trusted", 0), "total": len(latest)}
         return reader._memo("nav", compute)
 
-    def topnav(active):
-        """Main navigation, one row in the top bar; groups are split by a thin rule. id=side: live.js swaps it."""
+    def rail(active):
+        """Main navigation: a floating icon rail on the left, each icon labelled underneath. A group of more than
+        one page past the first opens a small flyout. id=side: live.js swaps it with fresh counts."""
         counts = nav_counts()
-        groups = []
-        for name, items in NAV_GROUPS:
-            links = "".join(
-                f'<a href="{href}" class="{"active" if href == active else ""}"'
-                f'{" aria-current=page" if href == active else ""} title="{e(label)}">{icon(ic, 15)}<span>{e(SHORT_LABELS.get(href, label))}</span>'
-                + (f'<b class="count">{counts[href]}</b>' if counts.get(href) else "") + "</a>"
-                for href, label, ic in items)
-            groups.append(f'<div class="nav-group" role="group" aria-label="{e(name)}">{links}</div>')
-        return f'<nav class="topnav" id="side" aria-label="main">{"".join(groups)}</nav>'
+
+        def badge(n):
+            return f'<b class="count">{n}</b>' if n else ""
+
+        parts = []
+        for gi, (name, items) in enumerate(NAV_GROUPS):
+            if gi:
+                parts.append('<hr class="rail-rule">')
+            if gi and len(items) > 1:
+                on = any(href == active for href, _, _ in items)
+                links = "".join(
+                    f'<a href="{href}" role="menuitem" class="{"active" if href == active else ""}"'
+                    f'{" aria-current=page" if href == active else ""}>{icon(ic, 16)}<span>{e(label)}</span>{badge(counts.get(href))}</a>'
+                    for href, label, ic in items)
+                total = sum(counts.get(href, 0) for href, _, _ in items)
+                parts.append(f'<div class="rail-fly"><button type="button" class="rail-item{" active" if on else ""}" '
+                             f'aria-haspopup="menu"><span class="rail-ico">{icon(RAIL_ICONS.get(name, "search"), 21)}{badge(total)}</span>'
+                             f'<span>{e(name)}</span></button><div class="flyout" role="menu" aria-label="{e(name)}">{links}</div></div>')
+                continue
+            for href, label, ic in items:
+                parts.append(f'<a href="{href}" class="rail-item{" active" if href == active else ""}"'
+                             f'{" aria-current=page" if href == active else ""} title="{e(label)}">'
+                             f'<span class="rail-ico">{icon(ic, 21)}{badge(counts.get(href))}</span>'
+                             f'<span>{e(SHORT_LABELS.get(href, label))}</span></a>')
+        return (f'<nav class="rail" id="side" aria-label="main"><a class="rail-logo" href="/" aria-label="Ground Truth, overview">'
+                f'{icon("shield", 22)}</a><div class="rail-items">{"".join(parts)}</div></nav>')
 
     def intro():
         """Full-screen intro loader, played once per browser session (static/intro.js; skipped without JS)."""
@@ -697,11 +716,10 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
         return HTMLResponse(f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">{meta}<title>{e(title)} · Ground Truth</title><link rel="stylesheet" href="{asset("style.css")}">
-<script>try{{if(sessionStorage.getItem("gt-intro")||matchMedia("(prefers-reduced-motion: reduce)").matches)document.documentElement.classList.add("intro-seen")}}catch(e){{}}</script><script src="{asset("intro.js")}" defer></script><script src="{asset("live.js")}" defer></script><script src="{asset("motion.js")}" defer></script>{head}</head>
-<body{data}>{intro()}<div class="frame"><div class="content">
-<header class="topbar"><a class="brand" href="/" aria-label="Ground Truth, overview"><span class="logo">{icon("shield", 17)}</span>
-<span class="brand-name"><strong>Ground Truth</strong><small>Feldbach · {nav_counts()["total"]} stations</small></span></a>
-{topnav(active)}{search}<div class="status">{live}</div></header>
+<script src="{asset("intro.js")}"></script><script src="{asset("live.js")}" defer></script><script src="{asset("motion.js")}" defer></script>{head}</head>
+<body{data}>{intro()}<div class="frame">{rail(active)}<div class="content">
+<header class="topbar"><a class="wordmark" href="/">Ground Truth<small>Feldbach · {nav_counts()["total"]} stations</small></a>
+{search}<div class="status">{live}</div></header>
 <main class="sheet">{chain_banner(chain)}{network_banner()}{body}</main>
 </div></div></body></html>""", headers={"Cache-Control": "no-cache"})
 
@@ -1283,18 +1301,25 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
         kinds = reader.kinds()
         rows = [[e(s), e(t[:19]), e(k), sensor_link(sid) if sid else "", f'<span class="mono">{e(p[:16])}…</span>',
                  f'<span class="mono">{e(h[:16])}…</span>'] for s, t, k, sid, p, h in reader.entries(kind=kind or None)]
-        anchor_text = {"ok": "matches the log head", "unanchored": "no anchor file (truncation cannot be detected)",
-                       "truncated": "records more entries than the log holds", "broken": "not checked (chain broken)",
-                       "anchor_mismatch": "does not match the log"}.get(chain.anchor, chain.anchor)
-        facts = (f'<div class="cards"><div class="card {"trusted" if chain.ok else "quarantined"}"><div class="label">Hash chain</div>'
-                 f'<div class="value">{e(chain.label if chain.ok else "broken")}</div><div class="muted">{e(chain.count)} entries verified</div></div>'
+        # plain-language status for the two integrity checks: (value shown, one-line explanation)
+        complete = {"ok": ("Complete", "No recent entries have been removed"),
+                    "unanchored": ("Not confirmed", "No checkpoint saved, so removed entries cannot be detected"),
+                    "truncated": ("Entries missing", "Recent entries were deleted after they were written"),
+                    "anchor_mismatch": ("Mismatch", "The record does not match its saved checkpoint"),
+                    "broken": ("Not checked", "Skipped because the integrity check failed")}
+        done, done_note = complete.get(chain.anchor, (chain.anchor, ""))
+        intact = ("Intact", f"All {chain.count:,} entries are unchanged") if chain.ok else \
+                 ("Tampered", f"Entry #{chain.bad} was altered after it was written")
+        facts = (f'<div class="cards"><div class="card {"trusted" if chain.ok else "quarantined"}"><div class="label">Record integrity</div>'
+                 f'<div class="value">{e(intact[0])}</div><div class="muted">{e(intact[1])}</div></div>'
                  f'<div class="card {"trusted" if chain.anchor == "ok" else "suspicious" if chain.anchor == "unanchored" else "quarantined"}">'
-                 f'<div class="label">Head anchor</div><div class="value">{e(chain.anchor.replace("_", " "))}</div>'
-                 f'<div class="muted">{e(anchor_text)}</div></div></div>')
+                 f'<div class="label">Completeness</div><div class="value">{e(done)}</div>'
+                 f'<div class="muted">{e(done_note)}</div></div></div>')
         form = (f'<form class="filters" method="get"><label>Kind<select name="kind">'
                 f'{options(["", *[k for k, _ in kinds]], kind)}</select></label><button type="submit">Apply</button></form>')
-        body = (page_head("Audit log", "Append-only: SQLite triggers reject updates and deletes, each hash covers the "
-                          "previous hash and the entry, and the head anchor catches deletion of the newest entries.")
+        body = (page_head("Audit log", "A tamper-evident record of every decision. Entries can be added but never edited or "
+                          "deleted. Each one carries a fingerprint (hash) linked to the entry before it, so any change "
+                          "to the past breaks the chain, and a saved checkpoint shows if recent entries are removed.")
                 + facts + card("Entries", "The latest 500, newest first",
                                summary_chips(Counter({k: n for k, n in kinds})) + form
                                + table(["seq", "time", "kind", "sensor", "previous hash", "hash"], rows, numeric=(0,))))
