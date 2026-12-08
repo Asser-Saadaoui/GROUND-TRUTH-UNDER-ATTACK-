@@ -1,4 +1,4 @@
-# Anonymous submission preparation
+work # Anonymous submission preparation
 
 The official PDF prohibits names, unit names, logos and identifying repository
 metadata for competition Phase 1. The administrative committee assigns a team
