@@ -1,5 +1,3 @@
-> **Historical development log.** Written while this layer was built; statements about work "pending" or "not yet" implemented describe that moment and are superseded. Current status: [README](../README.md) and [requirements.md](requirements.md).
-
 # Layers 1–2: attack experiments, replay and Layer 3 hand-off
 
 Signed-stream attack experiments and offline replay. The detector itself is in
@@ -133,15 +131,3 @@ python -m pytest -q tests --run-broker --broker-executable PATH_TO_MOSQUITTO
 The demo runs eight signed families and six wire-security scenarios in temporary
 directories. It reports actual statuses, changed counts, normalized readings and
 L3 stub receipt. It explicitly reports `detection_evaluated: false`.
-
-## Requirement status
-
-| Item | Implemented/tested | Done later |
-| --- | --- | --- |
-| 24 | Direct FeatureWindow handoff and validated receiver stub; callback failure handling | Real L3 integration: `core/detection/detector.py` |
-| 25 | Typed dataset boundary with source-row traceability | WegenerNet station data: `adapters/wegenernet_stations.py` |
-| 26–29 | Post-sign tamper, unknown sensor, replay, deletion/reordering and signed chain break | Record-level suite: `attacks/records.py` |
-| 30 | All eight signed attack families, L1 validation, L2 extraction and stub handoff | Anomaly detection and evaluation: `core/detection/` |
-| 31 | Deterministic bounded replay of captured bytes using production L1b/L2 | Real historical dataset recordings |
-| 32 | Unit/integration tests, including real mTLS attack delivery | Windows run: [windows.md](windows.md) |
-

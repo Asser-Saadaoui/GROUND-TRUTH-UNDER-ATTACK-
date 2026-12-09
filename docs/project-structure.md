@@ -139,7 +139,7 @@ Mosquitto; tests that need the data or the trained detector are skipped, with th
 | `layer4-response.md`, `layer4-thresholds.md` | Layer 4 design, dashboard, thresholds and how they were measured |
 | `attack-catalogue.md` | Every attack and the layer that catches it |
 | `contracts.md`, `schemas/*.json` | Inter-layer contracts (prose and JSON Schema) |
-| `architecture-decisions.md`, `threat-model.md`, `requirements.md`, `anonymity.md` | Design decisions, threat model, requirement status against the challenge, submission anonymity |
+| `architecture-decisions.md`, `threat-model.md`, `requirements.md` | Design decisions, threat model, requirement status against the challenge |
 | `windows.md` | Running Layers 1–2 on Windows (PowerShell) |
 | `report.pdf`, `report/` | The report (IEEE conference format) and its LaTeX source |
 
@@ -147,8 +147,7 @@ Mosquitto; tests that need the data or the trained detector are skipped, with th
 
 `detection/` is written by the detector's stages and `scripts/detector_reports.py`; `layer4-thresholds.*`
 by `python -m evaluation.layer4_thresholds`; `test-results.txt` is the last full test run;
-`layer1-2-*` are the Layer 1–2 measurements; `development-log/` holds the verification records
-written while Layers 1–2 were built. [reports/README.md](../reports/README.md) lists every file.
+`layer1-2-*` are the Layer 1–2 measurements. [reports/README.md](../reports/README.md) lists every file.
 
 ## Not in git (created locally)
 

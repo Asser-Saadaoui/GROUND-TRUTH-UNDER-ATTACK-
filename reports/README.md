@@ -11,4 +11,3 @@ Every number in the documentation comes from a file here.
 | `layer1-2-benchmark.json` | Layer 1–2 cost: signing, verification, durable state, processing, message sizes | `python -m scripts.benchmark_layers1_2` |
 | `layer1-2-soak-test.json` | Soak test: three sensors over mutual TLS with injected faults and recovery | `python -m scripts.soak_test` |
 | `layer1-2-environment.json` | Interpreter and dependency versions of the machine that ran the two files above | recorded with the benchmark |
-| `development-log/` | Verification records written while Layers 1–2 were built ([its README](development-log/README.md)) | — |

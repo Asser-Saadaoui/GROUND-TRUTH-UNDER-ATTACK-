@@ -1,8 +1,8 @@
 # Layers 1–2: measurement, bounded recovery and evaluation tooling
 
 Measurements come from actual runs; synthetic sensor inputs are identified as
-such. Detector evaluation is in [layer3-detection.md](layer3-detection.md). See reports/development-log/6-performance-reliability.md
-for results, platform and the duration of the executed stability run.
+such. Detector evaluation is in [layer3-detection.md](layer3-detection.md). Results: [layer1-2-benchmark.json](../reports/layer1-2-benchmark.json),
+[layer1-2-soak-test.json](../reports/layer1-2-soak-test.json) and [layer1-2-environment.json](../reports/layer1-2-environment.json).
 
 ## Latency and controlled comparisons
 

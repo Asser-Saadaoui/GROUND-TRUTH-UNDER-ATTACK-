@@ -19,11 +19,7 @@
 Details: [layer3-detection.md](layer3-detection.md), [layer4-response.md](layer4-response.md),
 [layer4-thresholds.md](layer4-thresholds.md), [docker.md](docker.md).
 
-## Layers 1 and 2 (development log)
-
-> Written while these layers were built; statements about work "pending" or "not yet" implemented
-> describe that moment and are superseded. Current status: [README](../README.md) and
-> [requirements.md](requirements.md).
+## Layers 1 and 2
 
 | Decision | Reason and consequence |
 | --- | --- |

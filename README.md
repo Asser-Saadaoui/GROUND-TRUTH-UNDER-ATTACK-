@@ -236,4 +236,3 @@ python -m scripts.make_readme_figures                               # -> docs/fi
 | Design choices | [Architecture decisions](docs/architecture-decisions.md), [requirement status](docs/requirements.md) |
 | Security testing and performance | [Security testing](docs/layer1-2-security-testing.md), [performance and reliability](docs/layer1-2-performance-reliability.md) |
 | Windows | [Windows notes](docs/windows.md) |
-| Anonymous submission | [Anonymity](docs/anonymity.md) |

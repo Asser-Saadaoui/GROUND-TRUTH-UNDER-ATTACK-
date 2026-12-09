@@ -45,7 +45,7 @@ that supports it.
 | --- | --- |
 | Exactly one track | Track 2 |
 | Team of at most 5 | Team matter |
-| Anonymous Phase 1 submission (no names, unit names, logos, identifying metadata) | Authored files checked; the only logo is the system's own (HawkEye); submit without the development Git history ([anonymity.md](anonymity.md)) |
+| Anonymous Phase 1 submission (no names, unit names, logos, identifying metadata) | Authored files checked; the only logo is the system's own (HawkEye) |
 
 ## Known limitations
 
