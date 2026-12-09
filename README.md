@@ -7,7 +7,7 @@
 Track 2 · Earth-observation chain, in-situ segment
 
 ![Python 3.14](https://img.shields.io/badge/python-3.14-257de0)
-![Tests](https://img.shields.io/badge/tests-257%20passed-00b894)
+![Tests](https://img.shields.io/badge/tests-259%20passed-00b894)
 ![Data](https://img.shields.io/badge/data-WegenerNet%20%2B%20GeoSphere%20(CC%20BY%204.0)-666666)
 
 </div>
@@ -55,7 +55,7 @@ during development.
 <td align="center"><h2>0.92</h2>F1 on rain, 97 % precision</td>
 <td align="center"><h2>8 / 17</h2>attack families alerted at onset</td>
 <td align="center"><h2>64 %</h2>of attacked stations quarantined automatically</td>
-<td align="center"><h2>1.1 s</h2>to score all 155 stations every 5 minutes</td>
+<td align="center"><h2>0.5 s</h2>to score all 155 stations every 5 minutes</td>
 </tr>
 </table>
 
@@ -74,8 +74,8 @@ seeds never used during development. No number below was tuned on the test year.
 | Network-wide bias, checked against independent GeoSphere stations | **33 %** of the attacked points found |
 | Attacked stations quarantined by Layer 4 while the attack runs | **64 %**, median 90 min, only 0.07 false quarantines per station-month |
 | Layer 1: forged, replayed, reordered, deleted or unknown records | **all detected**, at 104 bytes per signed record |
-| Live detector on a laptop CPU | **1.1 s** per 5-minute tick for all stations, **1.3 GB** peak memory |
-| Test suite | **257 tests** passing (246 without a local MQTT broker) |
+| Live detector on a laptop CPU | **0.5 s** per 5-minute tick for all stations, **1.3 GB** peak memory |
+| Test suite | **259 tests** passing (248 without a local MQTT broker) |
 
 <p align="center">
   <img src="docs/figures/detector-vs-baselines.png" alt="On the 2024 test our detector catches 86 % of attacks against 64 % for standard statistical thresholds and 30 % for standard anomaly detection (Isolation Forest), and reaches a point F1 of 0.51, 3.1 and 53 times higher." width="100%">
@@ -177,7 +177,7 @@ With the data in `data/` (see [jury guide § 4](docs/jury-guide.md#4-get-the-dat
 ```bash
 python scripts/fetch_geosphere.py                                   # GeoSphere reference stations
 python -c "from adapters.wegenernet import extract; extract()"     # the 155 stations (about 5 min)
-python -m core.detection.stages all                                 # train, calibrate, select, freeze, test 2024 (about 2 h 20 min)
+python -m core.detection.stages all                                 # train, calibrate, select, freeze, test 2024 (about 1 h 40 min)
 python -m scripts.try_detector --family drift --amplitude 3 --minutes 1440   # attack it yourself
 python -m scripts.demo_end_to_end                                   # all four layers on 12 h of real data, three attacks (about 5 min)
 python -m dashboard.app --db local/demo-audit-log.sqlite3           # http://127.0.0.1:8000

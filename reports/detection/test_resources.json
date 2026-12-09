@@ -1,7 +1,7 @@
 {
-  "wall_seconds": 1696.6682144810002,
-  "batch_ms_per_snapshot_all_stations": 6.280511235242813,
-  "peak_rss_mib": 3450.39453125,
+  "wall_seconds": 930.5190883060022,
+  "batch_ms_per_snapshot_all_stations": 3.70064010305064,
+  "peak_rss_mib": 3779.01953125,
   "model_bytes": {
     "extra_trees_T.joblib": 51014537,
     "hist_gb_T.joblib": 526485,

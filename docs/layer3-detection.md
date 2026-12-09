@@ -20,7 +20,7 @@ false-alarm budget, and hands every alert with its evidence to Layer 4.
 ```bash
 python -c "from adapters.wegenernet import extract; extract()"   # 155 stations -> data/cache_bd/ (about 5 min)
 python scripts/fetch_geosphere.py           # GeoSphere stations -> data/external/geosphere/
-python -m core.detection.stages all              # every stage in order (about 2.5 h on 16 cores)
+python -m core.detection.stages all              # every stage in order (about 1 h 40 min)
 python -m core.detection.stages validation       # one stage; earlier stages must exist
 python -m core.detection.stages all --force      # recompute even when cached
 python scripts/detector_reports.py memory         # live scorer memory and latency in a fresh process
@@ -120,9 +120,13 @@ Per variable, on the model-space values x (rain: log1p):
   subset. The ridge trades sensitivity against leakage of an attack into the neighbours' residuals.
 - **Disc scan** (T, RH). 463 unique discs (radius 1.5, 3, 6 km, ≥ 3 stations). For disc D the GLR
   statistic `S_D = 1_Dᵀ Q z / √(1_Dᵀ Q 1_D)` is standardised by its 2022 standard deviation; a
-  station's `scan` feature is the largest |S_D| among the discs containing it.
+  station's `scan` feature is the largest |S_D| among the discs containing it. When stations are
+  missing (at least 10 present), the weights are rebuilt from Q of the present stations and each disc
+  keeps its present members (skipped below 3), so one silent station does not blank the scan for all.
 - **6-NN median** and **far reference** (median of stations > 8 km away): robust references that a
-  local attack cannot pull along.
+  local attack cannot pull along. With missing neighbours the median and spread use the present ones
+  (at least 3 of 6). On complete rows both rules give exactly the old values; the 2022-2024 data has
+  no gaps, so every published result is unchanged.
 - **Robust scales.** Every residual is divided by the station's 99th percentile of |x − median| on
   2022, so 1 means "as large as the nominal 99th percentile".
 - **Temporal**: AR model of the 5-min change d1 (regressors: d1 at lags 1–3, the 1-h trend,
@@ -429,12 +433,13 @@ network by 1 °C or less is not found above chance.
 
 - **Live = batch.** The 5-minute live scorer (`core/detection/live.py`, used by `core/detection/detector.py`) reproduces
   the batch features within 8·10⁻⁶ and the same alerts on all 255 compared snapshots.
-- **Latency:** 1.07 s per 5-minute tick for all 155 stations and 3 variables (95th percentile 1.15 s) in
-  a fresh process (`live_memory.json`); 6 ms per tick in batch over a whole episode.
+- **Latency:** 0.50 s per 5-minute tick for all 155 stations and 3 variables (95th percentile 0.54 s) in
+  a fresh process on an otherwise idle laptop (`live_memory.json`; about 1.1 s while the Docker demo runs
+  alongside); 4 ms per tick in batch over a whole episode.
 - **Memory:** live scorer 1.3 GB peak resident (0.78 GB after loading models, reference and tails); the
-  test stage 3.5 GB. Models on disk: 107 MB for Extra Trees, 1.5 MB for HistGradientBoosting; nominal
+  test stage 3.7 GB. Models on disk: 107 MB for Extra Trees, 1.5 MB for HistGradientBoosting; nominal
   tails 339 MB on disk, 5 MB kept in memory.
-- **Run time:** about 2 h 20 min for all stages on an 8-core laptop CPU, 14 GB RAM.
+- **Run time:** about 1 h 40 min for all stages on an 8-core laptop CPU, 14 GB RAM.
 
 ### 10.8 Protocol
 

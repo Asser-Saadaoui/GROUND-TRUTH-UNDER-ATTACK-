@@ -23,8 +23,8 @@ that supports it.
 | Detect or prevent the attack | Done | Layer 1 prevents tampering in transit and in storage; Layer 3 detects correctly signed false data; Layer 4 withholds or imputes the values of suspicious stations |
 | Report detection quality | Done | 2024 test, run once: 86 % of 437 attacks found while they run, median delay 5 min; point F1 0.513 (precision 0.760, recall 0.387); per variable, family, size and delay in [layer3-detection.md § 10](layer3-detection.md#10-results) |
 | Report false alarms | Done | 0.033 false episodes per station-variable-day on 2024 without attacks (budget 0.05; RH 0.064, over budget); Layer 4: 0.07 false quarantines and 0.67 false "suspicious" per station-month ([layer4-thresholds.md](layer4-thresholds.md)) |
-| Report latency | Done | Layer 3 scores one 5-minute tick of all 155 stations in 1.1 s (95th percentile 1.15 s); detection delay median 5 min; Layer 4 quarantine median 90 min after the attack starts |
-| Report memory | Done | Live scorer 1.3 GB peak resident; models 109 MB on disk; full test stage 3.5 GB ([live_memory.json](../reports/detection/live_memory.json)) |
+| Report latency | Done | Layer 3 scores one 5-minute tick of all 155 stations in 0.5 s (95th percentile 0.54 s); detection delay median 5 min; Layer 4 quarantine median 90 min after the attack starts |
+| Report memory | Done | Live scorer 1.3 GB peak resident; models 109 MB on disk; full test stage 3.7 GB ([live_memory.json](../reports/detection/live_memory.json)) |
 | Report security overhead | Done | 104 bytes per signed record, about 7,500 verifications/s and 23,000 signatures/s on one laptop core (0.13 ms to verify one record; one 5-minute tick of 465 readings takes about 62 ms) ([crypto-benchmark.json](../reports/crypto-benchmark.json)); Layer 1–2 cost in [layer1-2-benchmark.json](../reports/layer1-2-benchmark.json) |
 | No purchase; local laptop execution | Done | CPU only, no GPU, cloud service or paid API; software trust anchor |
 
@@ -34,10 +34,10 @@ that supports it.
 | --- | --- |
 | End-to-end functional prototype | `python -m scripts.demo_end_to_end` then the dashboard: real 2024 data of 155 stations through the four layers, with three attacks or your own ([jury-guide.md § 7](jury-guide.md)). With Docker only, `docker compose up -d` runs it live next to an MQTT broker, three signing stations and the Layer 1 receiver ([docker.md](docker.md)) |
 | Provenance / security control | Layer 1 record attacks (`python -m scripts.demo_attacks`); on the live broker, a topic hijack refused by the ACL and a record altered after signing rejected (`docker compose run --rm attack`), then operator recovery with `manage_recovery accept-loss`; key registry with rotation and revocation, mutual TLS, hash-chained audit log ([layer1-2-provenance-processing.md](layer1-2-provenance-processing.md), [threat-model.md](threat-model.md)) |
-| Processing & local detection | Layer 2 `StationEngine`, Layer 3 live scorer: 1.1 s per 5-minute tick for 465 streams on a laptop CPU, identical alerts to the batch run |
+| Processing & local detection | Layer 2 `StationEngine`, Layer 3 live scorer: 0.5 s per 5-minute tick for 465 streams on a laptop CPU, identical alerts to the batch run |
 | Held-out standard attack & evasion | Your attack as a CSV of values (`--replace-csv`); 17 families in the generator; leave-one-family-out and evasion results in [layer3-detection.md § 10](layer3-detection.md#10-results) |
 | Metrics, efficiency & accessibility | Precision, recall, F1, false episodes per stream-day, detection delay, latency, memory ([jury-guide.md, metrics](jury-guide.md#metrics)); dashboard in a browser; the whole demo runs with Docker only |
-| Documentation & reproducibility | One command per step; cached stages; frozen manifest checked before the test; one-command Docker demo with a SHA-256-checked data pack; 257 tests (239 pass without the data, 246 with it; the rest need a local MQTT broker); executed notebooks |
+| Documentation & reproducibility | One command per step; cached stages; frozen manifest checked before the test; one-command Docker demo with a SHA-256-checked data pack; 259 tests (241 pass without the data, 248 with it; the rest need a local MQTT broker); executed notebooks |
 
 ## Rules
 

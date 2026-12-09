@@ -25,7 +25,7 @@
 #
 # **How this notebook runs.** The pipeline is a chain of cached stages (`python -m core.detection.stages all`).
 # `run(stage)` below reuses a stage's stored result when the code, the config and the data loader are
-# unchanged, and recomputes it otherwise. The full chain takes about 2 h 20 min on an 8-core laptop; with the
+# unchanged, and recomputes it otherwise. The full chain takes about 1 h 40 min on an 8-core laptop; with the
 # cache this notebook runs in a few minutes. To recompute everything: `python -m core.detection.stages all --force`.
 
 # %% [markdown]
@@ -1151,8 +1151,8 @@ else:
 # - **Freeze:** 28 files (reference, 9 models, calibration tails, selection, config and the pipeline modules)
 #   were hashed; the test stage checked them before running.
 # - **Live = batch:** on 255 compared snapshots the alerts are identical; the largest feature difference is
-#   7.6e-6 (float32 rounding in z_noise). One snapshot (155 stations × 3 variables) takes 1.08 s median,
-#   1.12 s at the 95th percentile, 1.8 s at most: under 1 % of the 5-min interval. The Layer 4 hand-off shows
+#   7.6e-6 (float32 rounding in z_noise). One snapshot (155 stations × 3 variables) takes 0.51 s median,
+#   0.52 s at the 95th percentile, 0.64 s at most: under 0.3 % of the 5-min interval. The Layer 4 hand-off shows
 #   the evidence behind an alert (here spatial: disc scan 6.7, kriging residual 2.8).
 # - **Memory** (fresh process): 0.78 GB after loading models, reference and tails, 1.3 GB at peak. Only the
 #   upper 1 % of each calibration tail is kept (alerts only need p ≤ 0.01), 5 MB.
@@ -1182,7 +1182,7 @@ else:
 # of 5 minutes and 0.033 false episodes per stream-day. Without network bias it reaches F1 0.78 on 2024,
 # higher than on validation, with test sizes never trained on. Rain attacks are almost separable (F1 0.92).
 # The independent GeoSphere reference raises network-bias recall from 3 % to 33 %. The live scorer gives
-# the batch result exactly, at about 1.1 s per 5-minute tick for all 155 stations on a laptop CPU.
+# the batch result exactly, at about 0.5 s per 5-minute tick for all 155 stations on a laptop CPU.
 #
 # **Limitations.**
 #

@@ -5,35 +5,35 @@
       "variable": 0,
       "rows": 584419,
       "positives": 77907,
-      "seconds": 153.0
+      "seconds": 173.5
     },
     {
       "model": "hist_gb",
       "variable": 0,
       "rows": 584419,
       "positives": 77907,
-      "seconds": 5.5
+      "seconds": 12.4
     },
     {
       "model": "isolation",
       "variable": 0,
       "rows": 506512,
       "positives": 0,
-      "seconds": 0.2
+      "seconds": 0.4
     },
     {
       "model": "extra_trees",
       "variable": 1,
       "rows": 597579,
       "positives": 90579,
-      "seconds": 174.9
+      "seconds": 188.8
     },
     {
       "model": "hist_gb",
       "variable": 1,
       "rows": 597579,
       "positives": 90579,
-      "seconds": 5.8
+      "seconds": 5.9
     },
     {
       "model": "isolation",
@@ -47,14 +47,14 @@
       "variable": 2,
       "rows": 517178,
       "positives": 16358,
-      "seconds": 57.1
+      "seconds": 60.1
     },
     {
       "model": "hist_gb",
       "variable": 2,
       "rows": 517178,
       "positives": 16358,
-      "seconds": 5.3
+      "seconds": 5.4
     },
     {
       "model": "isolation",

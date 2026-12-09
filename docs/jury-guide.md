@@ -41,7 +41,7 @@ stations, Layer 1 receiver, the four layers on 12 h of real data, and the dashbo
 | Python | 3.14 |
 | CPU / RAM | 8-core laptop CPU (16 threads), 14 GB RAM. No GPU, no cloud service, no paid API |
 | Disk | 42 GB for the three years of 5-minute files, 4 GB for the station cache, models and replays |
-| Time | About 2 h 20 min to train, calibrate, select and test the detector once (8-core laptop CPU, 14 GB RAM); every stage is cached afterwards |
+| Time | About 1 h 40 min to train, calibrate, select and test the detector once (8-core laptop CPU, 14 GB RAM); every stage is cached afterwards |
 
 ## 1. Install
 
@@ -61,9 +61,9 @@ python -m pip install -e . --no-deps           # lets the notebooks import the p
 python -m pytest -q tests
 ```
 
-Expected without the data: **239 passed, 18 skipped** (about 2 minutes). Each skipped test says why: 11 need a local
+Expected without the data: **241 passed, 18 skipped** (about 2 minutes). Each skipped test says why: 11 need a local
 Mosquitto broker (`--run-broker`), the others need the data or a trained detector (section 4 and 5). Once
-both exist the same command gives **246 passed, 11 skipped** (`reports/test-results.txt`). Among the tests:
+both exist the same command gives **248 passed, 11 skipped** (`reports/test-results.txt`). Among the tests:
 
 - `tests/test_detection.py`: no feature uses a future value (changing a later value never changes an
   earlier feature), and the live scorer gives the batch result exactly;

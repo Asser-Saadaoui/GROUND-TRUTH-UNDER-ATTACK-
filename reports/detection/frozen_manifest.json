@@ -1,5 +1,5 @@
 {
-  "frozen_at": "2026-12-09 15:08:57",
+  "frozen_at": "2026-12-09 19:44:10",
   "files": {
     "data/processed/detection/reference.joblib": "f8cd421a150e53426fdb23ff13bc83a0127c1f44771f74b9e830838aa654bfc8",
     "data/processed/detection/calibration/tails.npz": "6b67b4fe6b93ca4e8852f30324a06f486392e132138f68ff0fe5d93e11ad3eab",
@@ -21,12 +21,12 @@
     "core/detection/data.py": "fee3848034063d794f6e8494b711753f8bbdcc1d85c1ae403d608c4aff286998",
     "core/detection/decision.py": "5eb8bde4a3febd5a99080ad1af69c5b26eaa339250b5a4746c5f2cd4b1a55f50",
     "core/detection/detector.py": "ab1fd8ecb740ffde2a8eddf4ff1b734a54d9e2fa8352f0e3c3d995f89e8f9701",
-    "core/detection/features.py": "94cba587a4f146ad3c159469d69c786ce423e557d79c9ebd80cd2c316d03d6a0",
+    "core/detection/features.py": "d488a120bb74662a1229cc14dd4c76574a6cde223a4d2f2a9df1c802befffa63",
     "core/detection/live.py": "041dec0dd775a95e14e3f7c29344f0e06ef99cf5ca4e19b320f0377c8c983b2f",
     "core/detection/metrics.py": "64536327a876297c1532422ea9d9ed143b1fa1329c1d191a42228a654e02b777",
     "core/detection/models.py": "a4283522359476ca7a5c09f0a715fe0ca0391c26d6a38597d65b19ae403d7216",
     "core/detection/network_check.py": "7b9acb48dc59ca2a5f02acaa460a562da75aceb9523b1eb13343fa58a1e8ea5a",
-    "core/detection/ops.py": "9ed1bd54ff4004086eba7a509bfa3cc6396855bc586b7c031b67e6e6ca90debd",
+    "core/detection/ops.py": "dd105a7bbb0e85b49a83d8ab39fbc7db733ecd5e362d9097addf841225b48e00",
     "core/detection/reference.py": "8f04bd4996cd12b961363ae514676f1fb648534cf71b636b27083784ab1a6832",
     "core/detection/stages.py": "88395abb826d1f3cff4745c781186d022c1c8a70882cc010d007ce852dffe658"
   },
