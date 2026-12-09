@@ -27,7 +27,8 @@ The rule (thresholds and how they were measured: ``docs/layer4-thresholds.md``):
   send junk under a sensor's id, and that must not silence the sensor's genuinely signed readings.
   ``provenance_quarantine_failures`` failures within ``provenance_window`` ticks, or a failure in the
   same tick as a Layer 3 alert, quarantine the sensor. Leaving a provenance quarantine needs an analyst:
-  :meth:`ResponseEngine.release` (or a release entry written by the dashboard into the audit log).
+  :meth:`ResponseEngine.release` (or a release entry written by the dashboard into the audit log, applied
+  only if it carries a valid HMAC under the shared ``CIS_RELEASE_TOKEN``).
   ``gap`` is noted, not counted (a gap is not proof of deletion). ``unknown_sensor``/``malformed``
   name no enrolled sensor: audited only. A resend of the last accepted record is audited, not counted.
   Failures count against the publishing sensor (``publisher_id``), not the one the payload names.
@@ -54,15 +55,18 @@ carry the wall-clock UTC time at which they were made (kept as ``request_ts`` wh
 """
 from __future__ import annotations
 
+import hmac
+import os
 import statistics
 from collections import Counter, OrderedDict, defaultdict, deque
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
 
 from core.contracts import TrustDecision, VariableEvidence
+from core.response.auditlog import release_mac
 
 # The detector's variables and the Layer 1 quantity of each (config/data.yaml)
 QUANTITIES = {"temperature_c": "T_z300m", "relative_humidity_pct": "RH", "precip_mm_5min": "Precip"}
@@ -72,6 +76,7 @@ FAILURES = frozenset({"bad_signature", "revoked_key", "replay", "out_of_window",
 NO_SENSOR = frozenset({"unknown_sensor", "malformed"})   # audit only
 MISMATCH = "topic_identity_mismatch"
 RESEND = "duplicate_of_accepted_record"
+TICK = timedelta(minutes=5)
 
 
 def blamed_sensor(verdict):
@@ -174,6 +179,8 @@ class ResponseEngine:
     release_cursor: int = 0                           # last audit seq scanned for dashboard releases
     network_active: set = field(default_factory=set)  # variables whose network alarm is on
     store: object | None = None                       # core.response.state.EngineStore
+    # shared with the dashboard; release requests without a valid MAC under it are ignored
+    release_key: str | None = field(default_factory=lambda: os.environ.get("CIS_RELEASE_TOKEN") or None)
 
     # ---------------------------------------------------------------- persistence
 
@@ -280,7 +287,14 @@ class ResponseEngine:
             analyst, reason = payload.get("analyst"), payload.get("reason")
             request = {"request_seq": entry["seq"], "request_ts": entry["ts"]}
             when = ts or entry["ts"]
-            if not (analyst and reason and self.release(entry["sensor_id"], analyst, reason, when, request)):
+            mac = payload.get("mac")
+            signed = bool(self.release_key and isinstance(mac, str) and hmac.compare_digest(
+                mac, release_mac(self.release_key, entry["sensor_id"], analyst, reason, entry["ts"])))
+            if not signed:
+                self.audit.append(when, "analyst_release_ignored",
+                                  {**request, "reason": "release request not signed with the release token"},
+                                  sensor_id=entry["sensor_id"])
+            elif not (analyst and reason and self.release(entry["sensor_id"], analyst, reason, when, request)):
                 self.audit.append(when, "analyst_release_ignored",
                                   {**request, "reason": "sensor not quarantined or request incomplete"},
                                   sensor_id=entry["sensor_id"])
@@ -305,6 +319,7 @@ class ResponseEngine:
         if self.last_tick is not None and ts <= self.last_tick:
             raise ValueError("Ticks must increase")
         self.sync_releases(ts)
+        elapsed = 1 if self.last_tick is None else max(1, round((ts - self.last_tick) / TICK))
         self.last_tick = ts
         key_time = _key(ts)
         arrived, later = defaultdict(list), []
@@ -321,8 +336,13 @@ class ResponseEngine:
                 if verdict.reading.observed_at == ts:
                     current.setdefault((sid, verdict.reading.quantity), []).append((event_id, verdict))
         # Pass 1: state of every sensor, so imputation sees this tick's states.
-        staged = [(sid, self._update(sid, arrived.get(sid, []), scores.get((key_time, sid), {})))
+        staged = [(sid, self._update(sid, arrived.get(sid, []), scores.get((key_time, sid), {}), elapsed))
                   for sid in sorted(sensors)]
+        for sid, sensor in self.sensors.items():
+            if sid not in sensors:               # silent this tick: its provenance failures still age
+                sensor.failures.extend([0] * min(elapsed, self.policy.provenance_window))
+                while len(sensor.failures) > self.policy.provenance_window:
+                    sensor.failures.popleft()
         self._network(ts, {v for _, update in staged for v in update["network"]})
         alerted_now = {(sid, self.quantities[v]) for sid, update in staged
                        for v, (_, alert, _) in update["per_variable"].items() if alert}
@@ -338,7 +358,7 @@ class ResponseEngine:
         self._save(consumed)
         return decisions
 
-    def _update(self, sid, items, sensor_scores):
+    def _update(self, sid, items, sensor_scores, elapsed=1):
         p = self.policy
         sensor = self.sensors[sid]
         previous = sensor.state
@@ -361,6 +381,7 @@ class ResponseEngine:
             sensor.alerts.append(alerted)
             while len(sensor.alerts) > p.long_window:
                 sensor.alerts.popleft()
+        sensor.failures.extend([0] * min(elapsed - 1, p.provenance_window))   # skipped ticks age the window
         sensor.failures.append(len(failed))
         while len(sensor.failures) > p.provenance_window:
             sensor.failures.popleft()

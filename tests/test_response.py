@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from core.contracts import SignedReading, VerifiedReading
-from core.response.auditlog import AuditLog
+from core.response.auditlog import AuditLog, release_mac
 from core.response.trust import QUANTITIES, VARIABLES, ResponseEngine, TrustPolicy, alphas_from_selection
 
 T0 = datetime(2024, 3, 1, 0, 5, tzinfo=timezone.utc)
@@ -107,6 +107,17 @@ def test_repeated_failures_quarantine_and_need_an_analyst(engine):
     assert [e["payload"]["analyst"] for e in engine.audit.entries("analyst_release_applied")] == ["analyst-1"]
 
 
+def test_provenance_failures_age_by_ticks_even_when_the_sensor_is_silent(engine):
+    decide(engine, 0, tick(0, status={"T_z300m": "bad_signature", "RH": "bad_signature"}), scores(0))
+    window = engine.policy.provenance_window
+    for t in range(1, window + 1):                                          # CELL silent for the whole window
+        decide(engine, t, [v for v in tick(t) if v[1].reading.sensor_id != CELL], scores(t, site=PEERS[0]))
+    d = decide(engine, window + 1, tick(window + 1, status={"Precip": "bad_signature"}), scores(window + 1))[CELL]
+    assert d.provenance_failures_recent == 1 and d.state != "quarantined"   # the old 2 failures expired
+    d = decide(engine, 3 * window, tick(3 * window, status={"Precip": "bad_signature"}), scores(3 * window))[CELL]
+    assert d.provenance_failures_recent == 1                                # skipped ticks age it too
+
+
 def test_failure_together_with_an_alert_quarantines_at_once(engine):
     d = decide(engine, 0, tick(0, status={"RH": "bad_signature"}), scores(0, alert=True))[CELL]
     assert (d.state, d.cause) == ("quarantined", "provenance")
@@ -116,11 +127,22 @@ def test_dashboard_release_request_through_the_audit_log(engine):
     for t, q in enumerate(["T_z300m", "RH", "Precip"]):
         decide(engine, t, tick(t, status={q: "bad_signature"}), scores(t))
     assert engine.sensors[CELL].state == "quarantined"
-    engine.audit.append(at(3), "analyst_release", {"analyst": "analyst-2", "reason": "verified on site"}, sensor_id=CELL)
-    engine.audit.append(at(3), "analyst_release", {"analyst": "analyst-2", "reason": "duplicate"}, sensor_id=PEERS[0])
-    d = decide(engine, 3, tick(3), scores(3))[CELL]                        # step() applies pending releases
+    engine.release_key = "token"
+
+    def request(sensor, reason, key="token"):
+        ts = at(3).isoformat()
+        engine.audit.append(ts, "analyst_release", {"analyst": "analyst-2", "reason": reason,
+                                                    "mac": release_mac(key, sensor, "analyst-2", reason, ts)}, sensor_id=sensor)
+    request(CELL, "forged", key="guess")                                    # someone with write access to the log
+    request(PEERS[0], "duplicate")
+    d = decide(engine, 3, tick(3), scores(3))[CELL]
+    assert d.state == "quarantined"
+    request(CELL, "verified on site")
+    d = decide(engine, 4, tick(4), scores(4))[CELL]                        # step() applies pending releases
     assert d.state == "trusted"
-    assert len(list(engine.audit.entries("analyst_release_ignored"))) == 1  # the peer was not quarantined
+    reasons = [e["payload"]["reason"] for e in engine.audit.entries("analyst_release_ignored")]
+    assert reasons == ["release request not signed with the release token",
+                       "sensor not quarantined or request incomplete"]   # forged; the peer was not quarantined
     assert engine.audit.verify()[0]
 
 

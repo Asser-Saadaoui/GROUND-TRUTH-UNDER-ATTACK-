@@ -5,7 +5,8 @@
 
 It reads the hash-chained Layer 4 audit log. Its only write is an analyst release request, appended as
 an ``analyst_release`` entry that the Layer 4 engine applies at its next tick
-(``ResponseEngine.sync_releases``). Releases need ``CIS_RELEASE_TOKEN`` (else a random token printed at
+(``ResponseEngine.sync_releases``), which checks its HMAC under the same ``CIS_RELEASE_TOKEN``. Releases need
+``CIS_RELEASE_TOKEN`` (else a random token printed at
 start); cross-origin requests are refused. Set ``CIS_AUDIT_ANCHOR_KEY`` to check (and sign) the audit head anchor. There is no user authentication: it
 binds to 127.0.0.1 by default; put it behind an authenticating proxy before exposing it on a network.
 
@@ -40,7 +41,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from core.response.auditlog import ROW_COLUMNS, AuditLog, anchor_path, check_anchor, read_anchor, verify_rows
+from core.response.auditlog import (ROW_COLUMNS, AuditLog, anchor_path, check_anchor, read_anchor, release_mac,
+                                    verify_rows)
 from core.response.geo import NETWORK_CSV, STATIONS_GEOJSON, load_network, load_stations, sensor_features
 
 HERE = Path(__file__).resolve().parent
@@ -641,7 +643,9 @@ def release_token_or_new(token=None):
     if token:
         return token
     token = secrets.token_urlsafe(16)
-    print(f"Dashboard release token (CIS_RELEASE_TOKEN not set): {token}", file=sys.stderr, flush=True)
+    print(f"Dashboard release token (CIS_RELEASE_TOKEN not set): {token}\n"
+          "Layer 4 applies only releases signed with its own CIS_RELEASE_TOKEN: give both the same value.",
+          file=sys.stderr, flush=True)
     return token
 
 
@@ -1309,9 +1313,11 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
             return release_page('<div class="banner error">A release request for this sensor is already pending.</div>')
         if not analyst or not reason or len(analyst) > 100 or len(reason) > 1000:
             return release_page('<div class="banner error">Analyst name and reason are both required.</div>')
+        now = datetime.now(timezone.utc).isoformat()
         with AuditLog(reader.path, anchor=reader.anchor, anchor_key=anchor_key) as log:
-            log.append(datetime.now(timezone.utc).isoformat(), "analyst_release",
-                       {"analyst": analyst, "reason": reason}, sensor_id=sensor_id)
+            log.append(now, "analyst_release",
+                       {"analyst": analyst, "reason": reason,
+                        "mac": release_mac(release_token, sensor_id, analyst, reason, now)}, sensor_id=sensor_id)
         return RedirectResponse("/release?submitted=1", status_code=303)
 
     # ------------------------------------------------------------------------------------- audit

@@ -20,6 +20,7 @@ def main():
     parser.add_argument('--max-age', type=float, default=120.0)
     parser.add_argument('--future-skew', type=float, default=5.0)
     parser.add_argument("--reconnect-attempts", type=int, default=5)
+    parser.add_argument('--ready-file', type=Path, help='created once subscribed (container health check)')
     args = parser.parse_args()
     retry_policy = RetryPolicy(attempts=args.reconnect_attempts)
     if not 1 <= args.count <= 1000000 or not 0 < args.timeout <= 3600:
@@ -35,8 +36,12 @@ def main():
     pipeline = ProvenancePipeline(verifier, layer4_sink)
     while pipeline.drain():
         pass
+    if args.ready_file:
+        args.ready_file.unlink(missing_ok=True)
     with ReconnectingReceiver(connection_settings(args.local, manifest, 'observer'), pipeline, policy=retry_policy) as receiver:
         print('VERIFIER_READY', flush=True)
+        if args.ready_file:
+            args.ready_file.touch()
         for _ in range(args.count):
             receiver.receive(args.timeout)
     return 0

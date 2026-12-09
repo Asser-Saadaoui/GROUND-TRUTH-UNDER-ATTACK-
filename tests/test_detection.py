@@ -180,6 +180,15 @@ def test_tails_save_and_load_keep_the_full_count(tmp_path):
     np.testing.assert_allclose(back.p_values("m", 1, np.array([995.0]), 0, "pooled"), [(1 + 5) / 1001])
 
 
+def test_p_values_count_ties_at_the_stored_float32_precision(tmp_path):
+    t = Tails(0)
+    t.fit("m", 0, np.array([0.1, 0.2, 0.7]), np.zeros(3, int))
+    t.save(tmp_path / "t.npz")
+    back = Tails.load(tmp_path / "t.npz")
+    # 0.7 as float64 lies just above its float32 copy; it must still count as a tie
+    np.testing.assert_allclose(back.p_values("m", 0, np.array([0.7]), 0, "pooled"), [2 / 4])
+
+
 def test_rolling_tails_use_the_two_blocks_before(tmp_path, monkeypatch):
     from core.detection import calibration
     monkeypatch.setattr(calibration, "BANK", tmp_path)

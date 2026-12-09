@@ -86,6 +86,12 @@ def anchor_path(db_path) -> Path:
     return db_path.with_name(db_path.name + ".head")
 
 
+def release_mac(key, sensor_id, analyst, reason, ts):
+    """HMAC binding an analyst release request to the shared release token (``CIS_RELEASE_TOKEN``)."""
+    key = key.encode() if isinstance(key, str) else key
+    return hmac.new(key, canonical([sensor_id, analyst, reason, ts]).encode(), hashlib.sha256).hexdigest()
+
+
 def anchor_mac(key, seq, digest):
     if not key:
         return None

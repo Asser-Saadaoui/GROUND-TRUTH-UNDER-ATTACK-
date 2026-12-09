@@ -1,0 +1,80 @@
+# Live demo in one command: docker compose up   (then open http://127.0.0.1:8000)
+# Data pack: ./dist/demo-pack.tar.gz if present, else DEMO_PACK_URL; DEMO_PACK_SHA256 must match (see docs/docker.md).
+name: ground-truth-demo
+
+x-app: &app
+  build: .
+  image: ground-truth-demo:latest
+
+services:
+  init:                      # fetch + verify the data pack, generate keys and certificates (first start only)
+    <<: *app
+    command: python -m scripts.compose_init
+    environment:
+      DEMO_PACK_URL: ${DEMO_PACK_URL:-}
+      DEMO_PACK_SHA256: ${DEMO_PACK_SHA256:-}
+    volumes: [data:/app/data, bundle:/bundle, ./dist:/pack:ro]
+
+  broker:                    # Mosquitto: mutual TLS, one topic per station (ACL)
+    <<: *app
+    command: mosquitto -c /bundle/mqtt/mosquitto.conf
+    volumes: [bundle:/bundle]
+    depends_on: {init: {condition: service_completed_successfully}}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8883), 2)"]
+      interval: 2s
+      retries: 15
+    restart: unless-stopped
+
+  receiver:                  # Layer 1: verifies every signed record arriving through the broker
+    <<: *app
+    command: >-
+      python -m scripts.receive_mqtt --local /bundle/mqtt --count 1000000 --timeout 3600
+      --ready-file /tmp/receiver.ready
+    volumes: [bundle:/bundle]
+    depends_on: {broker: {condition: service_healthy}}
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/receiver.ready"]
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+
+  sensors:                   # three stations signing and publishing a reading every 5 s
+    <<: *app
+    command: >-
+      sh -c 'CIS_KEY_PASSWORD="$$(cat /bundle/key-password)"
+      exec python -m scripts.simulate_sensors --local /bundle/mqtt --interval 5'
+    volumes: [bundle:/bundle]
+    depends_on: {receiver: {condition: service_healthy}}
+    restart: unless-stopped
+
+  replay:                    # Layers 1-4 over 12 h of the 155 stations with three attacks -> audit log
+    <<: *app
+    command: >-
+      sh -c 'test -f /out/final/demo-audit-log.sqlite3 || (rm -rf /out/build
+      && python -m scripts.demo_end_to_end --out /out/build/demo-audit-log.sqlite3 && mv /out/build /out/final)'
+    volumes: [data:/app/data, out:/out]
+    depends_on: {init: {condition: service_completed_successfully}}
+
+  dashboard:                 # Layer 4 analyst dashboard
+    <<: *app
+    command: python -m dashboard.app --db /out/final/demo-audit-log.sqlite3 --host 0.0.0.0
+    environment:
+      CIS_RELEASE_TOKEN: ${CIS_RELEASE_TOKEN:-}
+    volumes: [out:/out]
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on: {replay: {condition: service_completed_successfully}}
+    restart: unless-stopped
+
+  attack:                    # docker compose run --rm attack   (topic hijack + tampered record)
+    <<: *app
+    profiles: [attack]
+    command: >-
+      sh -c 'CIS_KEY_PASSWORD="$$(cat /bundle/key-password)" exec python -m scripts.live_attacks --local /bundle/mqtt'
+    volumes: [bundle:/bundle]
+    depends_on: {receiver: {condition: service_healthy}}
+
+volumes:
+  data:
+  bundle:
+  out:

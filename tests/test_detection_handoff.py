@@ -48,6 +48,7 @@ def test_snapshot_from_rows_and_windows():
         assert np.isnan(values[1, 0]) and np.isnan(flags[1, 0])                        # rejected by Layer 1
         assert np.isnan(values[1, 2]) and np.isnan(flags[1, 2])                        # no reading at all
         assert np.isnan(values[2]).all()                                               # station without data
+        assert list(snap.status[1]) == ["bad_signature", "valid", "missing"]           # Layer 1 status kept
         with pytest.raises(ValueError, match="twice"):
             snap.add_row(out[0][1])
     with pytest.raises(ValueError, match="interval"):
@@ -119,3 +120,20 @@ def test_detector_scores_after_warmup_and_matches_the_live_scorer():
             assert x["network_alarm"] and x["network_score"] >= x["threshold"]
         else:
             assert x["alert"] and x["station"] in detector.site_ids
+
+
+def test_explanations_carry_the_layer1_status_of_the_alerted_reading():
+    from types import SimpleNamespace
+    from core.detection.detector import Detector
+    alert = np.zeros((2, 3), bool)
+    alert[1, 0] = True
+    out = {"start": np.datetime64("2024-03-05T10:00"), "p": np.full((2, 3), 0.5), "alert": alert,
+           "station_alert": alert, "network_alarm": np.zeros(3, bool), "network_score": np.full(3, np.nan)}
+    scorer = SimpleNamespace(ref=SimpleNamespace(site_ids=STATIONS), policy={},
+                             explain=lambda o, s, v: {"station": STATIONS[s], "provenance_status": "not_checked"})
+    detector = Detector(scorer, {"episode_days": 14})
+    snap = Snapshot(STATIONS, Q)
+    snap.start(T)
+    snap.status[1, 0] = "valid"
+    detector.last, detector.snapshot = out, snap
+    assert [x["provenance_status"] for x in detector.explanations()] == ["valid"]

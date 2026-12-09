@@ -12,7 +12,9 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from core.secure_files import new_private_directory, write_new_private
 
 
-def create_local_pki(output: Path, sensor_ids: list[str], password: bytes) -> None:
+def create_local_pki(output: Path, sensor_ids: list[str], password: bytes,
+                     server_names: tuple[str, ...] = ()) -> None:
+    """``server_names``: extra DNS names for the broker certificate (e.g. a container hostname)."""
     directory = new_private_directory(output)
     now = datetime.now(timezone.utc)
     ca_key = ec.generate_private_key(ec.SECP256R1())
@@ -48,7 +50,8 @@ def create_local_pki(output: Path, sensor_ids: list[str], password: bytes) -> No
                        key_cert_sign=False, crl_sign=False, encipher_only=False, decipher_only=False), critical=True))
         if name == "server":
             builder = builder.add_extension(x509.SubjectAlternativeName([
-                x509.DNSName("localhost"), x509.IPAddress(ip_address("127.0.0.1"))]), critical=False)
+                x509.DNSName("localhost"), x509.IPAddress(ip_address("127.0.0.1")),
+                *(x509.DNSName(name) for name in server_names)]), critical=False)
         cert = builder.sign(ca_key, hashes.SHA256())
         write_new_private(directory / f"{name}.pem", cert.public_bytes(serialization.Encoding.PEM))
         # Mosquitto needs unattended TLS key loading. Directory/file permissions

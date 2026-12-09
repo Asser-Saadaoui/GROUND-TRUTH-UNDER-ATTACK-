@@ -246,3 +246,39 @@
 [2026-12-09 13:24:52] lofo: RH without drift: point recall 0.481 -> 0.310 (with unsupervised 0.310)
 [2026-12-09 13:26:17] lofo: RH without spike: point recall 0.800 -> 0.600 (with unsupervised 0.600)
 [2026-12-09 13:27:38] lofo: RH without noise: point recall 0.840 -> 0.361 (with unsupervised 0.375)
+[2026-12-09 13:28:56] lofo: RH without flatline: point recall 0.029 -> 0.009 (with unsupervised 0.009)
+[2026-12-09 13:30:16] lofo: RH without stuck: point recall 0.987 -> 0.974 (with unsupervised 0.981)
+[2026-12-09 13:31:37] lofo: RH without multi_offset: point recall 0.530 -> 0.296 (with unsupervised 0.319)
+[2026-12-09 13:37:33] reference: cached (inputs unchanged), skipping
+[2026-12-09 13:37:33] training_set: cached (inputs unchanged), skipping
+[2026-12-09 13:37:33] models: cached (inputs unchanged), skipping
+[2026-12-09 13:37:33] calibration: start
+[2026-12-09 13:37:59] calibration: bank train-24 done
+[2026-12-09 13:38:21] calibration: bank train-25 done
+[2026-12-09 13:38:48] calibration: calibration-00 done
+[2026-12-09 13:39:11] calibration: calibration-02 done
+[2026-12-09 13:39:38] calibration: calibration-04 done
+[2026-12-09 13:40:03] calibration: calibration-06 done
+[2026-12-09 13:40:29] calibration: calibration-08 done
+[2026-12-09 13:40:56] calibration: calibration-10 done
+[2026-12-09 13:41:25] calibration: calibration-12 done
+[2026-12-09 13:41:52] calibration: calibration-14 done
+[2026-12-09 13:42:19] calibration: calibration-16 done
+[2026-12-09 13:42:42] calibration: calibration-18 done
+[2026-12-09 13:43:07] calibration: calibration-20 done
+[2026-12-09 13:43:33] calibration: calibration-22 done
+[2026-12-09 13:43:57] calibration: calibration-24 done
+[2026-12-09 13:44:00] calibration: done in 387 s
+[2026-12-09 13:44:00] validation: start
+[2026-12-09 13:45:00] validation: validation-01 done (17 events)
+[2026-12-09 13:45:57] validation: validation-03 done (17 events)
+[2026-12-09 13:46:48] validation: validation-05 done (17 events)
+[2026-12-09 13:47:40] validation: validation-07 done (17 events)
+[2026-12-09 13:48:32] validation: validation-09 done (17 events)
+[2026-12-09 13:49:25] validation: validation-11 done (17 events)
+[2026-12-09 13:50:23] validation: validation-13 done (17 events)
+[2026-12-09 13:51:24] validation: validation-15 done (17 events)
+[2026-12-09 13:52:24] validation: validation-17 done (17 events)
+[2026-12-09 13:53:27] validation: validation-19 done (17 events)
+[2026-12-09 13:54:34] validation: validation-21 done (17 events)
+[2026-12-09 13:55:42] validation: validation-23 done (17 events)

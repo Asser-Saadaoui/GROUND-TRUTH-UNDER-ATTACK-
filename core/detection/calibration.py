@@ -46,6 +46,8 @@ class Tails:
         n = self.n.get(key, len(a))
         # values >= s among the kept ones; if a was truncated and s <= a[0] the true count
         # is >= len(a), so the p-value returned is a lower bound (all of them exceed fraction)
+        # tails are stored as float32: compare scores at the same precision, so ties count consistently
+        s = np.asarray(s, dtype=np.float32).astype(np.float64)
         count = len(a) - np.searchsorted(a, s, side="left")
         return (1.0 + count) / (n + 1.0)
 

@@ -81,7 +81,7 @@ def test_release_token_is_enforced(copy):
 
 def test_release_needs_a_token_even_when_none_is_configured(copy, capsys):
     client = TestClient(create_app(copy))
-    token = capsys.readouterr().err.strip().rsplit(" ", 1)[-1]
+    token = capsys.readouterr().err.strip().splitlines()[0].rsplit(" ", 1)[-1]
     form = {"sensor_id": "grid_y008_x038", "analyst": "analyst-1", "reason": "checked"}
     assert "Wrong release token" in client.post("/release", data=form).text
     assert 'name="token"' in client.get("/release").text

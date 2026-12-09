@@ -56,6 +56,7 @@ class Snapshot:
         self.time = ts
         self.values = np.full((len(self.site_ids), len(self.quantities)), np.nan, np.float32)
         self.flags = np.full_like(self.values, np.nan)
+        self.status = np.full(self.values.shape, "missing", dtype=object)     # Layer 1 status per reading
         self.seen = set()
 
     def _put(self, ts, station, items):
@@ -69,6 +70,7 @@ class Snapshot:
             raise ValueError(f"{station} twice in the interval {ts}")
         self.seen.add(station)
         for j, (status, eligible, value, qgrid) in enumerate(items):
+            self.status[i, j] = status
             if status == "valid" and qgrid is not None:
                 self.flags[i, j] = qgrid
             if eligible and value is not None:
@@ -146,6 +148,7 @@ class Detector:
         self.days = cfg["episode_days"]
         self.block = None
         self.last = None
+        self.snapshot = None
 
     @classmethod
     def from_disk(cls):
@@ -159,6 +162,7 @@ class Detector:
         """Fill the 25-hour buffer from history (no output), e.g. archive data before a demo."""
         for start, v, f in zip(starts, values, flags):
             self._push(np.datetime64(start, "ns"), v, f)
+        self.snapshot = None
 
     def _push(self, start, values, flags):
         block = block_start(start, self.days)
@@ -177,6 +181,7 @@ class Detector:
             raise ValueError("Snapshot station order differs from the detector's reference")
         start, values, flags = snapshot.arrays()
         out = self._push(start, values, flags)
+        self.snapshot = snapshot
         if out is None:
             return pd.DataFrame(columns=COLUMNS)
         return rows(out, self.site_ids, snapshot.time, self.variables)
@@ -187,7 +192,12 @@ class Detector:
         out = self.last
         if out is None:
             return []
-        items = [self.scorer.explain(out, s, v) for s, v in np.argwhere(out["station_alert"])]
+        items = []
+        for s, v in np.argwhere(out["station_alert"]):
+            item = self.scorer.explain(out, s, v)
+            if self.snapshot is not None:          # the Layer 1 verdict of the alerted reading
+                item["provenance_status"] = str(self.snapshot.status[s, v])
+            items.append(item)
         for v in np.flatnonzero(out["network_alarm"]):
             items.append({"station": None, "variable": self.variables[v], "network_alarm": True,
                           "interval_start_utc": str(pd.Timestamp(out["start"])),
