@@ -72,23 +72,23 @@ def test_release_request_reaches_the_audit_log(copy):
         assert log.verify()[0]
 
 
-def test_release_token_is_enforced(copy):
+def test_release_needs_the_token_and_the_same_origin(copy, demo_db, tmp_path, capsys):
     client = TestClient(create_app(copy, release_token="s3cret"))
     form = {"sensor_id": "grid_y008_x038", "analyst": "analyst-1", "reason": "checked"}
     assert "Wrong release token" in client.post("/release", data={**form, "token": "nope"}).text
     assert client.post("/release", data={**form, "token": "s3cret"}, follow_redirects=False).status_code == 303
-
-
-def test_release_needs_a_token_even_when_none_is_configured(copy, capsys):
+    # without a configured token a random one is printed, never none at all
+    copy = tmp_path / "second.sqlite3"
+    copy.write_bytes(Path(demo_db).read_bytes())
     client = TestClient(create_app(copy))
     token = capsys.readouterr().err.strip().splitlines()[0].rsplit(" ", 1)[-1]
     form = {"sensor_id": "grid_y008_x038", "analyst": "analyst-1", "reason": "checked"}
     assert "Wrong release token" in client.post("/release", data=form).text
     assert 'name="token"' in client.get("/release").text
     assert client.post("/release", data={**form, "token": token}, follow_redirects=False).status_code == 303
-
-
-def test_cross_site_release_is_refused(copy):
+    # cross-site requests are refused even with the token
+    copy = tmp_path / "third.sqlite3"
+    copy.write_bytes(Path(demo_db).read_bytes())
     client = TestClient(create_app(copy, release_token="t"))
     form = {"sensor_id": "grid_y008_x038", "analyst": "x", "reason": "x", "token": "t"}
     for headers in ({"Origin": "https://evil.example"}, {"Sec-Fetch-Site": "cross-site"}):
@@ -106,9 +106,17 @@ def test_output_is_escaped(copy):
                    sensor_id="grid_y008_x038")
     text = TestClient(create_app(copy)).get("/release").text
     assert "<script>x</script>" not in text and "&lt;script&gt;" in text
+    # sensor ids too, in the grid map
+    with AuditLog(copy) as log:
+        log.append("2024-01-03T00:00:00+00:00", "trust_decision",
+                   {"sensor_id": 'grid_y009_x009"><script>', "ts": "2024-01-03T00:00:00Z", "state": "odd",
+                    "trust_score": 0.5, "evidence": [], "actions": [], "category": "nominal", "explanation": "x"},
+                   sensor_id='grid_y009_x009"><script>')
+    text = TestClient(create_app(copy)).get("/").text
+    assert '"><script>' not in text
 
 
-def test_broken_chain_is_reported(copy):
+def test_rewrites_and_truncation_are_reported(copy, demo_db, tmp_path):
     con = sqlite3.connect(copy)
     con.execute("DROP TRIGGER audit_log_no_update")
     con.execute("UPDATE audit_log SET payload = replace(payload, 'quarantined', 'trusted') WHERE kind = 'trust_decision'")
@@ -117,6 +125,23 @@ def test_broken_chain_is_reported(copy):
     client = TestClient(create_app(copy))
     assert "Audit chain broken" in client.get("/").text
     assert client.get("/api/chain").json()["ok"] is False
+    # deleting the newest entries only shows through the head anchor
+    from core.response.auditlog import anchor_path
+    db = tmp_path / "audit.sqlite3"
+    db.write_bytes(Path(demo_db).read_bytes())
+    anchor_path(db).write_bytes(anchor_path(demo_db).read_bytes())
+    entries = sqlite3.connect(db).execute("SELECT COUNT(*) FROM audit_log").fetchone()[0]
+    assert TestClient(create_app(db)).get("/api/chain").json() == {
+        "ok": True, "chain_ok": True, "entries": entries, "first_bad_seq": None, "anchor": "ok"}
+    con = sqlite3.connect(db)
+    con.execute("DROP TRIGGER audit_log_no_delete")
+    con.execute("DELETE FROM audit_log WHERE seq > 864")
+    con.commit()
+    con.close()
+    client = TestClient(create_app(db))
+    assert "Audit log truncated" in client.get("/").text
+    chain = client.get("/api/chain").json()
+    assert (chain["ok"], chain["chain_ok"], chain["anchor"]) == (False, True, "truncated")
 
 
 def test_dashboard_is_read_only_while_browsing(copy):
@@ -127,10 +152,12 @@ def test_dashboard_is_read_only_while_browsing(copy):
     assert copy.read_bytes() == before
 
 
-def test_missing_database(tmp_path):
+def test_missing_database_is_never_created_and_the_page_waits_for_it(tmp_path):
     client = TestClient(create_app(tmp_path / "none.sqlite3"))
     assert "Audit log not found" in client.get("/").text
     assert not (tmp_path / "none.sqlite3").exists()
+    page = TestClient(create_app(tmp_path / "not-yet.sqlite3")).get("/")
+    assert '<meta http-equiv="refresh" content="5">' in page.text
 
 
 # ---------------------------------------------------------------------------------------------- UX upgrade
@@ -204,16 +231,6 @@ def test_sensor_page_ranges_and_why_panel(demo_db):
     assert short.status_code == 200 and 'class="chip active"' in short.text
 
 
-def test_grid_map_escapes_ids(copy):
-    with AuditLog(copy) as log:
-        log.append("2024-01-03T00:00:00+00:00", "trust_decision",
-                   {"sensor_id": 'grid_y009_x009"><script>', "ts": "2024-01-03T00:00:00Z", "state": "odd",
-                    "trust_score": 0.5, "evidence": [], "actions": [], "category": "nominal", "explanation": "x"},
-                   sensor_id='grid_y009_x009"><script>')
-    text = TestClient(create_app(copy)).get("/").text
-    assert '"><script>' not in text
-
-
 def test_sensor_page_tolerates_missing_quantities_and_p_values(copy):
     with AuditLog(copy) as log:
         log.append("2024-01-03T00:00:00+00:00", "trust_decision",
@@ -240,26 +257,7 @@ def test_release_form_is_disabled_while_a_request_is_pending(copy):
         assert request["ts"].endswith("+00:00")                              # UTC wall clock
 
 
-def test_truncation_is_reported_through_the_anchor(demo_db, tmp_path):
-    from core.response.auditlog import anchor_path
-    db = tmp_path / "audit.sqlite3"
-    db.write_bytes(Path(demo_db).read_bytes())
-    anchor_path(db).write_bytes(anchor_path(demo_db).read_bytes())
-    entries = sqlite3.connect(db).execute("SELECT COUNT(*) FROM audit_log").fetchone()[0]
-    assert TestClient(create_app(db)).get("/api/chain").json() == {
-        "ok": True, "chain_ok": True, "entries": entries, "first_bad_seq": None, "anchor": "ok"}
-    con = sqlite3.connect(db)
-    con.execute("DROP TRIGGER audit_log_no_delete")
-    con.execute("DELETE FROM audit_log WHERE seq > 864")
-    con.commit()
-    con.close()
-    client = TestClient(create_app(db))
-    assert "Audit log truncated" in client.get("/").text
-    chain = client.get("/api/chain").json()
-    assert (chain["ok"], chain["chain_ok"], chain["anchor"]) == (False, True, "truncated")
-
-
-def test_incremental_chain_check_sees_new_entries_and_rewrites(copy):
+def test_incremental_chain_check_follows_a_live_writer(copy, tmp_path, monkeypatch):
     from dashboard.app import AuditReader
     reader = AuditReader(copy)
     first = reader.chain()
@@ -272,6 +270,20 @@ def test_incremental_chain_check_sees_new_entries_and_rewrites(copy):
     con.commit()
     con.close()
     assert reader.chain().ok is False                                        # cached head re-checked
+    # a writer appending between the anchor read and the row read is not a truncation
+    import dashboard.app as app_module
+    from dashboard.app import AuditReader
+    db = tmp_path / "log.sqlite3"
+    with AuditLog(db) as log:
+        log.append("2024-03-05T00:00:00+00:00", "demo_notice", {"n": 0})
+    real = app_module.read_anchor
+
+    def writer_appends_then_read(path):
+        with AuditLog(db) as log:
+            log.append("2024-03-05T00:05:00+00:00", "demo_notice", {"n": 1})
+        return real(path)
+    monkeypatch.setattr(app_module, "read_anchor", writer_appends_then_read)
+    assert AuditReader(db).chain().anchor == "ok"
 
 
 def test_grid_map_is_compact_for_sparse_indices():
@@ -300,9 +312,7 @@ def test_map_page_and_geojson(demo_db):
     assert 'data-filter="nodata"' in page and "155 in the monitored grid" in page
     assert "show on map" in client.get("/sensors/grid_y008_x038").text
     assert 'aria-label="open the interactive map"' in client.get("/sensors").text
-
-
-def test_map_without_basemap_makes_no_outside_request(demo_db):
+    # without a basemap the browser makes no outside request
     page = TestClient(create_app(demo_db, tiles="off")).get("/map").text
     assert 'data-tiles=""' in page and "openstreetmap.org" not in page.replace("leaflet", "")
 
@@ -333,22 +343,6 @@ def test_static_assets_are_versioned_so_browsers_refetch_them(demo_db):
     assert any(u.startswith("/static/style.css?v=") for u in urls) and any(u.startswith("/static/live.js?v=") for u in urls)
     assert all("?v=" in u for u in urls) and all(client.get(u).status_code == 200 for u in urls)
     assert all("?v=" in u for u in re.findall(r'(?:href|src)="(/static/[^"]+)"', client.get("/map").text))
-
-
-def test_chain_status_stays_ok_while_a_writer_appends(tmp_path, monkeypatch):
-    import dashboard.app as app_module
-    from dashboard.app import AuditReader
-    db = tmp_path / "log.sqlite3"
-    with AuditLog(db) as log:
-        log.append("2024-03-05T00:00:00+00:00", "demo_notice", {"n": 0})
-    real = app_module.read_anchor
-
-    def writer_appends_then_read(path):
-        with AuditLog(db) as log:
-            log.append("2024-03-05T00:05:00+00:00", "demo_notice", {"n": 1})
-        return real(path)
-    monkeypatch.setattr(app_module, "read_anchor", writer_appends_then_read)
-    assert AuditReader(db).chain().anchor == "ok"
 
 
 def test_missing_log_page_reloads_itself(tmp_path):

@@ -5,7 +5,6 @@ ones need the real archive and the extraction cache (data/) and are skipped with
 """
 import gzip
 import itertools
-import json
 from datetime import datetime, timedelta, timezone
 
 import numpy as np

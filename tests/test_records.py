@@ -94,9 +94,7 @@ def test_build_signed_stream_does_not_mutate_readings_and_checks_signer():
 
 
 def test_tamper_value_changes_value_and_expects_bad_signature(clean):
-    snapshot = copy.deepcopy(clean)
     out, labels = tamper_value(clean, 4, 2.5)
-    assert clean == snapshot  # input untouched
     assert len(out) == len(clean)
     assert out[4]["value"] == pytest.approx(clean[4]["value"] + 2.5)
     assert out[4]["signature"] == clean[4]["signature"]  # not re-signed
@@ -108,9 +106,7 @@ def test_tamper_value_changes_value_and_expects_bad_signature(clean):
 
 
 def test_replay_inserts_old_valid_record_and_expects_replay(clean):
-    snapshot = copy.deepcopy(clean)
     out, labels = replay(clean, 2, 9)
-    assert clean == snapshot
     assert len(out) == len(clean) + 1
     assert out[9] == clean[2] and out[9] is not out[2]
     assert verify(out[9])  # a replay carries a perfectly valid signature
@@ -120,17 +116,8 @@ def test_replay_inserts_old_valid_record_and_expects_replay(clean):
     }
 
 
-def test_replay_must_land_after_its_source(clean):
-    with pytest.raises(ValueError):
-        replay(clean, 9, 2)
-    with pytest.raises(ValueError):
-        replay(clean, 5, 5)
-
-
 def test_drop_removes_records_and_expects_gap_on_next_kept_record(clean):
-    snapshot = copy.deepcopy(clean)
     out, labels = drop(clean, [3])  # s0 step 1
-    assert clean == snapshot
     assert len(out) == len(clean) - 1
     assert out == clean[:3] + clean[4:]
     # next kept record of the same sensor is original idx 6, now idx 5
@@ -138,35 +125,20 @@ def test_drop_removes_records_and_expects_gap_on_next_kept_record(clean):
     assert only(labels) == {"idx": 5, "fault": "drop", "expected_status": "gap", "stage": "transit"}
 
 
-def test_drop_run_of_one_sensor_gives_one_gap_label(clean):
+def test_drop_labels_one_gap_per_sequence_jump(clean):
     out, labels = drop(clean, [3, 6])  # s0 steps 1 and 2 -> single seq jump on step 3
-    assert len(out) == len(clean) - 2
-    assert only(labels)["idx"] == 9 - 2
-    assert out[7] == clean[9]
-
-
-def test_drop_of_different_sensors_gives_one_gap_label_each(clean):
+    assert len(out) == len(clean) - 2 and only(labels)["idx"] == 9 - 2 and out[7] == clean[9]
     out, labels = drop(clean, [3, 4])  # s0 step 1 and s1 step 1
     assert [(l["idx"], l["expected_status"]) for l in labels] == [(4, "gap"), (5, "gap")]
     assert out[4] == clean[6] and out[5] == clean[7]
-
-
-def test_drop_non_consecutive_records_of_one_sensor_gives_two_gaps(clean):
     out, labels = drop(clean, [3, 9])  # s0 steps 1 and 3, step 2 kept
-    assert [l["idx"] for l in labels] == [5, 10]
-    assert out[5] == clean[6] and out[10] == clean[12]
-
-
-def test_drop_at_stream_tail_has_no_next_record_and_no_label(clean):
-    out, labels = drop(clean, [len(clean) - 1])
-    assert len(out) == len(clean) - 1
-    assert labels == []
+    assert [l["idx"] for l in labels] == [5, 10] and out[5] == clean[6] and out[10] == clean[12]
+    out, labels = drop(clean, [len(clean) - 1])  # stream tail: no next record, no label
+    assert len(out) == len(clean) - 1 and labels == []
 
 
 def test_reorder_swaps_consecutive_records_of_one_sensor(clean):
-    snapshot = copy.deepcopy(clean)
     out, labels = reorder(clean, 4, 7)  # s1 steps 1 and 2
-    assert clean == snapshot
     assert len(out) == len(clean)
     assert out[4] == clean[7] and out[7] == clean[4]
     assert verify(out[4]) and verify(out[7])  # signatures stay valid; only the order is wrong
@@ -176,26 +148,11 @@ def test_reorder_swaps_consecutive_records_of_one_sensor(clean):
     # the early arrival of the newer record jumps ahead (gap); the late older one is a replay
     assert [(l["idx"], l["expected_status"]) for l in labels] == [(4, "gap"), (7, "replay")]
     assert all(l["fault"] == "reorder" and l["stage"] == "transit" for l in labels)
-    assert {l["expected_status"] for l in labels} <= {"replay", "gap"}
-
-
-def test_reorder_is_symmetric_in_its_arguments(clean):
     assert reorder(clean, 7, 4) == reorder(clean, 4, 7)
 
 
-def test_reorder_rejects_swaps_that_are_not_a_per_sensor_inversion(clean):
-    with pytest.raises(ValueError):
-        reorder(clean, 4, 5)  # different sensors: per-sensor order is unchanged
-    with pytest.raises(ValueError):
-        reorder(clean, 1, 7)  # same sensor but step 1 lies between them
-    with pytest.raises(ValueError):
-        reorder(clean, 4, 4)
-
-
 def test_shift_timestamp_moves_time_and_expects_bad_signature(clean):
-    snapshot = copy.deepcopy(clean)
     out, labels = shift_timestamp(clean, 5, 90)
-    assert clean == snapshot
     was = datetime.fromisoformat(clean[5]["timestamp"])
     now = datetime.fromisoformat(out[5]["timestamp"])
     assert now - was == timedelta(seconds=90)
@@ -208,9 +165,7 @@ def test_shift_timestamp_moves_time_and_expects_bad_signature(clean):
 
 
 def test_rewrite_stored_changes_value_and_is_labelled_storage(clean):
-    snapshot = copy.deepcopy(clean)
     out, labels = rewrite_stored(clean, 8, -3.0)
-    assert clean == snapshot
     assert out[8]["value"] == pytest.approx(clean[8]["value"] - 3.0)
     assert out[8]["signature"] == clean[8]["signature"]
     assert not verify(out[8])
@@ -220,9 +175,7 @@ def test_rewrite_stored_changes_value_and_is_labelled_storage(clean):
 
 
 def test_unknown_sensor_swaps_the_id_and_expects_unknown_sensor(clean):
-    snapshot = copy.deepcopy(clean)
     out, labels = unknown_sensor(clean, 6, "ghost-sensor")
-    assert clean == snapshot
     assert out[6]["sensor_id"] == "ghost-sensor"
     assert {k: v for k, v in out[6].items() if k != "sensor_id"} == {
         k: v for k, v in clean[6].items() if k != "sensor_id"
@@ -232,32 +185,18 @@ def test_unknown_sensor_swaps_the_id_and_expects_unknown_sensor(clean):
     }
 
 
-def test_unknown_sensor_rejects_an_id_that_is_already_in_the_stream(clean):
-    with pytest.raises(ValueError):
-        unknown_sensor(clean, 6, "s1")
-
-
-@pytest.mark.parametrize(
-    "call",
-    [
-        lambda r: tamper_value(r, 4, 0.0),
-        lambda r: shift_timestamp(r, 4, 0),
-        lambda r: rewrite_stored(r, 4, 0.0),
-    ],
-)
-def test_noop_transformations_are_rejected(clean, call):
-    with pytest.raises(ValueError):
-        call(clean)  # a "fault" that changes nothing would be a wrong label
-
-
-def test_out_of_range_indices_are_rejected(clean):
+def test_invalid_fault_requests_are_rejected(clean):
     n = len(clean)
-    with pytest.raises(IndexError):
-        tamper_value(clean, n, 1.0)
-    with pytest.raises(IndexError):
-        drop(clean, [-1])
-    with pytest.raises(IndexError):
-        replay(clean, 0, n + 1)
+    for call in (lambda: replay(clean, 9, 2), lambda: replay(clean, 5, 5),     # replay before its source
+                 lambda: reorder(clean, 4, 5), lambda: reorder(clean, 1, 7),   # not a per-sensor inversion
+                 lambda: reorder(clean, 4, 4), lambda: unknown_sensor(clean, 6, "s1"),
+                 lambda: tamper_value(clean, 4, 0.0), lambda: shift_timestamp(clean, 4, 0),
+                 lambda: rewrite_stored(clean, 4, 0.0)):                       # a no-op would be a wrong label
+        with pytest.raises(ValueError):
+            call()
+    for call in (lambda: tamper_value(clean, n, 1.0), lambda: drop(clean, [-1]), lambda: replay(clean, 0, n + 1)):
+        with pytest.raises(IndexError):
+            call()
 
 
 # ----------------------------------------------- labels against a reference L1
@@ -275,22 +214,16 @@ ORACLE_CASES = [
 ]
 
 
-@pytest.mark.parametrize("fn,args", ORACLE_CASES, ids=[fn.__name__ for fn, _ in ORACLE_CASES])
-def test_labels_agree_with_reference_verifier(clean, fn, args):
-    out, labels = fn(clean, *args)
-    statuses = reference_statuses(out, set(SENSORS))
-    expected = ["ok"] * len(out)
-    for row in labels:
-        expected[row["idx"]] = row["expected_status"]
-    assert statuses == expected
-
-
-@pytest.mark.parametrize("fn,args", ORACLE_CASES, ids=[fn.__name__ for fn, _ in ORACLE_CASES])
-def test_transforms_never_mutate_their_input(clean, fn, args):
+def test_labels_agree_with_reference_verifier_and_input_is_never_mutated(clean):
     snapshot = copy.deepcopy(clean)
-    out, _ = fn(clean, *args)
-    assert clean == snapshot
-    assert all(a is not b for a in out for b in clean)  # no shared record objects
+    for fn, args in ORACLE_CASES:
+        out, labels = fn(clean, *args)
+        expected = ["ok"] * len(out)
+        for row in labels:
+            expected[row["idx"]] = row["expected_status"]
+        assert reference_statuses(out, set(SENSORS)) == expected, fn.__name__
+        assert clean == snapshot, fn.__name__
+        assert all(a is not b for a in out for b in clean), fn.__name__  # no shared record objects
 
 
 def test_rejected_record_leaves_a_seq_hole_that_shows_as_gap_on_the_next_one(clean):
@@ -315,9 +248,7 @@ def test_apply_faults_keeps_labels_aligned_with_a_shifted_stream(clean):
         ("drop", {"idxs": [14]}),
         ("reorder", {"i": 4, "j": 7}),
     ]
-    snapshot = copy.deepcopy(clean)
     out, labels = apply_faults(clean, plan)
-    assert clean == snapshot
     assert len(out) == len(clean)  # +1 replay, -1 drop
     assert [l["idx"] for l in labels] == sorted(l["idx"] for l in labels)
     assert {l["fault"] for l in labels} == {"rewrite_stored", "replay", "drop", "reorder"}

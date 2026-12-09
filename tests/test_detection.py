@@ -168,7 +168,7 @@ def test_truncated_tails_keep_every_decision_up_to_the_kept_fraction():
         np.testing.assert_array_equal(p_small <= alpha, p_full <= alpha)
 
 
-def test_tails_save_and_load_keep_the_full_count(tmp_path):
+def test_tails_save_load_keep_the_full_count_and_float32_ties(tmp_path):
     t = Tails(10)
     t.fit("m", 1, np.arange(1000.0), np.zeros(1000, dtype=int))
     t.fit("other", 1, np.arange(10.0), np.zeros(10, dtype=int))
@@ -178,13 +178,10 @@ def test_tails_save_and_load_keep_the_full_count(tmp_path):
     assert set(m for m, _, _ in back.sorted) == {"m"}
     assert back.n[("m", 1, -1)] == 1000
     np.testing.assert_allclose(back.p_values("m", 1, np.array([995.0]), 0, "pooled"), [(1 + 5) / 1001])
-
-
-def test_p_values_count_ties_at_the_stored_float32_precision(tmp_path):
     t = Tails(0)
     t.fit("m", 0, np.array([0.1, 0.2, 0.7]), np.zeros(3, int))
-    t.save(tmp_path / "t.npz")
-    back = Tails.load(tmp_path / "t.npz")
+    t.save(tmp_path / "ties.npz")
+    back = Tails.load(tmp_path / "ties.npz")
     # 0.7 as float64 lies just above its float32 copy; it must still count as a tie
     np.testing.assert_allclose(back.p_values("m", 0, np.array([0.7]), 0, "pooled"), [2 / 4])
 

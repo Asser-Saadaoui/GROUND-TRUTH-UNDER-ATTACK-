@@ -1,5 +1,4 @@
 import os
-from pathlib import Path
 import ssl
 
 from cryptography import x509
@@ -56,11 +55,11 @@ def test_existing_provisioning_is_never_overwritten(tmp_path):
     assert (root / "sensors/sensor_01.ed25519.pem").read_bytes() == original
 
 
-@pytest.mark.parametrize("sensors", [["server"], ["observer"], ["sensor_01", "sensor_01"], ["../evil"], []])
-def test_invalid_provisioning_fails_before_creating_bundle(tmp_path, sensors):
-    with pytest.raises(ValueError):
-        setup_local(tmp_path / "local", PASSWORD, sensor_ids=sensors)
-    assert not (tmp_path / "local").exists()
+def test_invalid_provisioning_fails_before_creating_bundle(tmp_path):
+    for sensors in (["server"], ["observer"], ["sensor_01", "sensor_01"], ["../evil"], []):
+        with pytest.raises(ValueError):
+            setup_local(tmp_path / "local", PASSWORD, sensor_ids=sensors)
+        assert not (tmp_path / "local").exists(), sensors
 
 
 def test_manifest_paths_cannot_escape(tmp_path):

@@ -13,7 +13,6 @@ import sys
 import threading
 import time
 
-from cryptography.hazmat.primitives import serialization
 import pytest
 
 from adapters.mqtt_transport import MQTTConnection
@@ -88,31 +87,24 @@ def test_three_sensors_publish_actual_signed_cbor_over_mtls(broker):
             state.acknowledge(restored)
 
 
-def test_sensor_cannot_publish_to_another_sensors_topic(broker):
+def test_acl_allows_publishing_only_on_the_own_topic(broker):
     root, manifest = broker
     with MQTTConnection(connection_settings(root, manifest, "sensor_01")) as publisher:
         with pytest.raises((PermissionError, ConnectionError, TimeoutError)):
             publisher.publish("sensor_02", b"forbidden-test")
-
-
-def test_observer_cannot_publish(broker):
-    root, manifest = broker
     with MQTTConnection(connection_settings(root, manifest, "observer")) as observer:
         with pytest.raises((PermissionError, ConnectionError, TimeoutError)):
             observer.publish("sensor_01", b"forbidden-test")
 
 
-def test_untrusted_server_ca_is_rejected(broker, tmp_path):
+def test_mutual_tls_rejects_untrusted_or_missing_identities(broker, tmp_path, monkeypatch):
     root, manifest = broker
     other = setup_local(tmp_path / "other", PASSWORD)
     settings = replace(connection_settings(root, manifest, "sensor_01"), ca=other / "tls/ca.pem")
     with pytest.raises(ssl.SSLCertVerificationError):
         with MQTTConnection(settings):
             pytest.fail("untrusted server was accepted")
-
-
-def test_wrong_hostname_is_rejected(broker, monkeypatch):
-    root, manifest = broker
+    # a server certificate for another name
     settings = replace(connection_settings(root, manifest, "sensor_01"), host="wrong.example")
     original = socket.getaddrinfo
     monkeypatch.setattr(socket, "getaddrinfo", lambda host, *args, **kwargs:
@@ -120,10 +112,7 @@ def test_wrong_hostname_is_rejected(broker, monkeypatch):
     with pytest.raises(ssl.SSLCertVerificationError):
         with MQTTConnection(settings):
             pytest.fail("wrong server hostname was accepted")
-
-
-def test_tls_client_without_certificate_is_rejected(broker):
-    root, manifest = broker
+    # a client with no certificate
     context = ssl.create_default_context(cafile=str(root / "tls/ca.pem"))
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     # Pin 1.2 only in this negative test so rejection occurs during handshake.
@@ -131,10 +120,7 @@ def test_tls_client_without_certificate_is_rejected(broker):
     with socket.create_connection(("127.0.0.1", manifest["port"]), timeout=3) as raw:
         with pytest.raises(ssl.SSLError):
             context.wrap_socket(raw, server_hostname="localhost")
-
-
-def test_untrusted_client_certificate_is_rejected(broker, tmp_path):
-    root, manifest = broker
+    # a client certificate from another CA
     other = setup_local(tmp_path / "untrusted-client", PASSWORD)
     settings = replace(connection_settings(root, manifest, "sensor_01"),
                        certificate=other / "tls/sensor_01.pem",

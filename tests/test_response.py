@@ -59,6 +59,10 @@ def decide(engine, t, verdicts, rows):
     return {d.sensor_id: d for d in engine.step(at(t), rows)}
 
 
+def fresh(audit=None):
+    return ResponseEngine(audit=audit, alphas={v: 1e-3 for v in VARIABLES}, neighbors=NEIGHBORS)
+
+
 @pytest.fixture
 def engine(tmp_path):
     log = AuditLog(tmp_path / "audit.sqlite3")
@@ -202,7 +206,7 @@ def test_gap_is_noted_not_counted(engine):
     assert "gap" in d.explanation
 
 
-def test_imputation_uses_only_trusted_neighbours_this_tick(engine):
+def test_imputation_uses_only_trusted_unalerted_neighbours_in_the_same_unit(engine):
     for peer in PEERS[:3]:
         engine.sensors[peer].state, engine.sensors[peer].cause = "quarantined", "provenance"
     d = decide(engine, 0, tick(0, status={"T_z300m": "replay"}), scores(0))[CELL]
@@ -210,6 +214,25 @@ def test_imputation_uses_only_trusted_neighbours_this_tick(engine):
     assert (t.release, t.imputation_neighbors) == ("withheld", 1)            # one trusted peer < min_neighbors
     assert [e.release for e in d.evidence[1:]] == ["raw", "raw"]
     assert "impute" not in d.actions
+    engine = fresh()                                          # alerted peers are left out
+    rows = pd.concat([scores(0, alert=True)] + [scores(0, alert=peer in PEERS[:3], site=peer) for peer in PEERS])
+    t = decide(engine, 0, tick(0), rows)[CELL].evidence[0]
+    assert (t.release, t.imputation_neighbors) == ("withheld", 1)         # three alerted peers left out
+    other = fresh()
+    rows = pd.concat([scores(0, alert=True)] + [scores(0, alert=peer == PEERS[0], site=peer) for peer in PEERS])
+    t = decide(other, 0, tick(0), rows)[CELL].evidence[0]
+    assert (t.release, t.imputation_neighbors, t.released_value) == ("imputed", 3, 281.0)
+    engine = fresh()                                          # peers in another unit are left out
+    engine.sensors[CELL].units["T_z300m"] = "K"
+    verdicts = tick(0, status={"T_z300m": "replay"})
+    out = []
+    for event_id, v in verdicts:                                   # two peers report temperature in °C
+        r = v.reading
+        if r.sensor_id in PEERS[:2] and r.quantity == "T_z300m":
+            v = v.model_copy(update={"reading": r.model_copy(update={"unit": "C", "value": 7.85})})
+        out.append((event_id, v))
+    t = decide(engine, 0, out, scores(0))[CELL].evidence[0]
+    assert (t.release, t.released_value, t.unit, t.imputation_neighbors) == ("imputed", 281.0, "K", 2)
 
 
 def network_rows(t, sensors, alarm=True, variable="temperature_c"):
@@ -233,9 +256,7 @@ def test_network_alarm_withholds_the_variable_but_counts_against_no_station(engi
     assert d.evidence[0].release == "raw" and "Network check" not in d.explanation
     assert [(e["payload"]["variable"], e["payload"]["state"]) for e in engine.audit.entries("network_alarm")] == \
         [("temperature_c", "start"), ("temperature_c", "end")]
-
-
-def test_a_station_alert_during_a_network_alarm_still_counts(engine):
+    engine = fresh()                                          # a station alert during the alarm still counts
     rows = network_rows(0, [CELL, *PEERS])
     rows.loc[(rows.site_id == CELL) & (rows.variable == "temperature_c"), "station_alert"] = True
     ds = decide(engine, 0, tick(0), rows)
@@ -243,34 +264,20 @@ def test_a_station_alert_during_a_network_alarm_still_counts(engine):
     assert all(ds[peer].alert_count_short == 0 for peer in PEERS)
 
 
-def test_imputation_skips_neighbours_whose_reading_is_alerted(engine):
-    rows = pd.concat([scores(0, alert=True)] + [scores(0, alert=peer in PEERS[:3], site=peer) for peer in PEERS])
-    t = decide(engine, 0, tick(0), rows)[CELL].evidence[0]
-    assert (t.release, t.imputation_neighbors) == ("withheld", 1)         # three alerted peers left out
-    other = ResponseEngine(alphas={v: 1e-3 for v in VARIABLES}, neighbors=NEIGHBORS)
-    rows = pd.concat([scores(0, alert=True)] + [scores(0, alert=peer == PEERS[0], site=peer) for peer in PEERS])
-    t = decide(other, 0, tick(0), rows)[CELL].evidence[0]
-    assert (t.release, t.imputation_neighbors, t.released_value) == ("imputed", 3, 281.0)
-
-
-def test_replayed_old_record_counts_when_it_arrives(engine):
+def test_verdicts_count_when_they_arrive_and_only_known_sensors_exist(engine, tmp_path):
     decide(engine, 0, tick(0), scores(0))
     old = verdict(CELL, "T_z300m", 280.0, 5, status="replay", stamp=0)
     d = decide(engine, 5, [old] + tick(5), scores(5))[CELL]
     assert d.category == "provenance_failure" and d.provenance_failures_recent == 1
     assert d.evidence[0].provenance_status == "valid" and d.evidence[0].release == "raw"   # tick's own reading was fine
-
-
-def test_future_dated_failures_count_when_they_arrive(engine):
+    engine = fresh()                                          # forged records stamped far ahead
     decide(engine, 0, tick(0), scores(0))
     forged = [verdict(CELL, q, 0.0, 1, status=s, stamp=100_000)
               for q, s in (("T_z300m", "bad_signature"), ("RH", "out_of_window"), ("Precip", "bad_signature"))]
     d = decide(engine, 1, forged + tick(1), scores(1))[CELL]
     assert d.provenance_failures_recent == 3 and (d.state, d.cause) == ("quarantined", "provenance")
     assert engine.pending == []
-
-
-def test_future_readings_wait_and_unknown_or_malformed_create_no_sensor(engine):
+    engine = fresh(audit=AuditLog(tmp_path / 'arrival.sqlite3'))
     engine.on_verdict(*verdict(CELL, "RH", 60, 1))
     engine.on_verdict(*verdict("intruder_1", "RH", 60, 0, status="unknown_sensor"))
     junk = VerifiedReading(schema_version="1.0", reading=None, status="malformed", signature_verified=None,
@@ -469,8 +476,6 @@ def test_audit_log_is_append_only_and_tamper_evident(tmp_path):
 # ---------------------------------------------------------------------------------------------- restart safety
 
 
-import numpy as np  # noqa: E402
-
 from core.response.auditlog import anchor_path, check_anchor, read_anchor, verify_rows  # noqa: E402
 from core.response.state import EngineStore  # noqa: E402
 
@@ -532,21 +537,6 @@ def test_restore_refuses_an_audit_log_that_lost_the_saved_head(tmp_path):
             ResponseEngine.restore(store, other)
 
 
-def test_imputation_ignores_neighbours_in_another_unit(engine):
-    engine.sensors[CELL].units["T_z300m"] = "K"
-    verdicts = tick(0, status={"T_z300m": "replay"})
-    out = []
-    for event_id, v in verdicts:                                   # two peers report temperature in °C
-        r = v.reading
-        if r.sensor_id in PEERS[:2] and r.quantity == "T_z300m":
-            v = v.model_copy(update={"reading": r.model_copy(update={"unit": "C", "value": 7.85})})
-        out.append((event_id, v))
-    t = decide(engine, 0, out, scores(0))[CELL].evidence[0]
-    assert (t.release, t.released_value, t.unit, t.imputation_neighbors) == ("imputed", 281.0, "K", 2)
-
-
-
-
 # ---------------------------------------------------------------------------------------------- anchor
 
 
@@ -564,7 +554,7 @@ def _delete_newest(path, n):
     db.close()
 
 
-def test_deleting_the_newest_entries_is_detected_by_the_anchor(tmp_path):
+def test_anchor_detects_truncation_forged_heads_and_its_own_absence(tmp_path):
     path = tmp_path / "audit.sqlite3"
     _log_with(path, 6)
     assert read_anchor(anchor_path(path))["seq"] == 6
@@ -575,10 +565,7 @@ def test_deleting_the_newest_entries_is_detected_by_the_anchor(tmp_path):
         log.append(T0, "trust_decision", {"i": "new"})             # re-growing the log does not hide it
         log.append(T0, "trust_decision", {"i": "new2"})
         assert log.verify_anchor() == "anchor_mismatch"
-
-
-def test_anchor_mac_and_missing_anchor(tmp_path):
-    path = tmp_path / "audit.sqlite3"
+    path = tmp_path / "keyed.sqlite3"
     _log_with(path, 3, key="k1")
     with AuditLog(path, anchor_key="k1") as log:
         assert log.verify_anchor() == "ok"

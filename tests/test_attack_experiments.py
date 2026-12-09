@@ -1,4 +1,3 @@
-from datetime import timedelta
 from typing import get_args
 import pytest
 from pydantic import ValidationError
@@ -16,19 +15,18 @@ def config(family, **kwargs):
     return AttackConfig(family=family, sensors=('sensor_01',), **kwargs)
 
 
-@pytest.mark.parametrize('family', get_args(Family))
-def test_all_families_deterministic_bounded_preserve_evidence(family):
+def test_all_families_deterministic_bounded_preserve_evidence():
     original = synthetic_measurements()
-    cfg = AttackConfig(family=family, sensors=('sensor_01','sensor_02'), start_index=3, stop_index=12,
-                       seed=12, template_c=(21.0,22.0))
-    a, b = inject(original,cfg), inject(original,cfg)
-    assert a == b
-    assert any(x.changed for x in a.labels)
-    for before, after, label in zip(original,a.measurements,a.labels):
-        assert before.model_dump(exclude={'value'}) == after.model_dump(exclude={'value'})
-        assert label.original_value == before.value and label.injected_value == after.value
-        if before.sensor_id == 'sensor_03' or not 3 <= label.sample_index < 12:
-            assert before == after and not label.applied
+    for family in get_args(Family):
+        cfg = AttackConfig(family=family, sensors=('sensor_01','sensor_02'), start_index=3, stop_index=12,
+                           seed=12, template_c=(21.0,22.0))
+        a, b = inject(original,cfg), inject(original,cfg)
+        assert a == b and any(x.changed for x in a.labels), family
+        for before, after, label in zip(original,a.measurements,a.labels):
+            assert before.model_dump(exclude={'value'}) == after.model_dump(exclude={'value'})
+            assert label.original_value == before.value and label.injected_value == after.value
+            if before.sensor_id == 'sensor_03' or not 3 <= label.sample_index < 12:
+                assert before == after and not label.applied, family
 
 
 def test_exact_bias_drift_pulse_freeze_and_flatten():
@@ -62,12 +60,12 @@ def test_noise_seed_changes_output_and_interleaving_does_not():
     assert a.measurements == tuple(m for m in all_sensors.measurements if m.sensor_id=='sensor_01')
 
 
-@pytest.mark.parametrize('changes', [{'seed':True},{'start_index':-1},{'stop_index':0},
-    {'pulse_width':9},{'noise_std_c':float('nan')},{'sensors':('sensor_01','sensor_01')},
-    {'family':'synthetic_mimicry'},{'family':'colluding_neighbors'}, {'mask_weight':2.0}])
-def test_invalid_configuration(changes):
-    with pytest.raises(ValidationError):
-        AttackConfig(**{'family':'bias','sensors':('sensor_01',),**changes})
+def test_invalid_configuration():
+    for changes in ({'seed':True},{'start_index':-1},{'stop_index':0},{'pulse_width':9},{'noise_std_c':float('nan')},
+                    {'sensors':('sensor_01','sensor_01')},{'family':'synthetic_mimicry'},
+                    {'family':'colluding_neighbors'},{'mask_weight':2.0}):
+        with pytest.raises(ValidationError):
+            AttackConfig(**{'family':'bias','sensors':('sensor_01',),**changes})
 
 
 def test_missing_non_celsius_order_and_overflow():

@@ -61,9 +61,9 @@ python -m pip install -e . --no-deps           # lets the notebooks import the p
 python -m pytest -q tests
 ```
 
-Expected without the data: **538 passed, 22 skipped** (about 2 minutes). Each skipped test says why: 15 need a local
+Expected without the data: **239 passed, 18 skipped** (about 2 minutes). Each skipped test says why: 11 need a local
 Mosquitto broker (`--run-broker`), the others need the data or a trained detector (section 4 and 5). Once
-both exist the same command gives **545 passed, 15 skipped** (`reports/test-results.txt`). Among the tests:
+both exist the same command gives **246 passed, 11 skipped** (`reports/test-results.txt`). Among the tests:
 
 - `tests/test_detection.py`: no feature uses a future value (changing a later value never changes an
   earlier feature), and the live scorer gives the batch result exactly;

@@ -51,7 +51,7 @@ def test_l3_consumer_stub_receives_window_and_l4_stub_sees_provenance(window_dat
     assert l4_contract_stub(window) == ("valid",)
 
 
-@pytest.mark.parametrize("model", [SignedReading, FeatureWindow])
-def test_json_schema_export_is_machine_readable(model):
-    schema = model.model_json_schema(mode="serialization")
-    assert json.loads(json.dumps(schema))["additionalProperties"] is False
+def test_json_schema_export_is_machine_readable():
+    for model in (SignedReading, FeatureWindow):
+        schema = model.model_json_schema(mode="serialization")
+        assert json.loads(json.dumps(schema))["additionalProperties"] is False

@@ -1,4 +1,3 @@
-import math
 import pytest
 from evaluation.metrics import LabeledDecision, binary_metrics, threshold_decisions
 from evaluation.performance import summarize_ns, resources
@@ -20,10 +19,10 @@ def test_empty_and_undefined_denominators():
     assert clean['false_positive_rate']==0 and clean['precision'] is None and clean['f1'] is None
 
 
-@pytest.mark.parametrize('items', [[LabeledDecision('a',1,True)],[LabeledDecision('',True,False)],
-    [LabeledDecision('a',True,False),LabeledDecision('a',False,True)]])
-def test_invalid_decisions(items):
-    with pytest.raises((TypeError,ValueError)): binary_metrics(items)
+def test_invalid_decisions():
+    for items in ([LabeledDecision('a',1,True)],[LabeledDecision('',True,False)],
+                  [LabeledDecision('a',True,False),LabeledDecision('a',False,True)]):
+        with pytest.raises((TypeError,ValueError)): binary_metrics(items)
 
 
 def test_threshold_alignment_and_bounds():

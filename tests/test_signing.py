@@ -1,6 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 import sqlite3
 
 from cryptography.exceptions import InvalidSignature
@@ -8,7 +7,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import pytest
 
 from core.contracts import SignedReading
-from core.provenance.codec import GENESIS_HASH, decode_reading, encode_reading, record_hash, signing_bytes
+from core.provenance.codec import GENESIS_HASH, encode_reading, record_hash, signing_bytes
 from core.provenance.keys import generate_key_pair, key_id, load_private_key
 from core.provenance.signer import SensorSigner
 from core.provenance.state import SignerState
@@ -34,18 +33,16 @@ def test_signature_and_genesis(signer_bundle):
     key.public_key().verify(reading.signature, signing_bytes(reading))
 
 
-@pytest.mark.parametrize("changes", [
-    {"sensor_id": "sensor_02"}, {"key_id": "other_key"}, {"stream_id": "stream_02"},
-    {"timestamp": "2026-10-20T12:00:01.000000Z"}, {"sequence": 1}, {"value": 999.0},
-    {"unit": "F"}, {"quantity": "pressure"}, {"prev_hash": bytes.fromhex("ff" * 32)},
-    {"location": {"latitude": 36.0, "longitude": 10.0}},
-])
-def test_every_payload_field_is_signed(signer_bundle, changes):
+def test_every_payload_field_is_signed(signer_bundle):
     signer, key, _ = signer_bundle
     original = signer.sign(25.5, timestamp=STAMP)
-    modified = SignedReading.model_validate({**original.model_dump(), **changes})
-    with pytest.raises(InvalidSignature):
-        key.public_key().verify(modified.signature, signing_bytes(modified))
+    for changes in ({"sensor_id": "sensor_02"}, {"key_id": "other_key"}, {"stream_id": "stream_02"},
+                    {"timestamp": "2026-10-20T12:00:01.000000Z"}, {"sequence": 1}, {"value": 999.0},
+                    {"unit": "F"}, {"quantity": "pressure"}, {"prev_hash": bytes.fromhex("ff" * 32)},
+                    {"location": {"latitude": 36.0, "longitude": 10.0}}):
+        modified = SignedReading.model_validate({**original.model_dump(), **changes})
+        with pytest.raises(InvalidSignature):
+            key.public_key().verify(modified.signature, signing_bytes(modified))
 
 
 def test_restarted_signer_resumes_sequence_and_chain(signer_bundle):
@@ -96,13 +93,15 @@ def test_invalid_measurement_rolls_back_state(signer_bundle):
     assert signer.sign(25.0, timestamp=STAMP).sequence == 0
 
 
-def test_clock_regression_does_not_advance_state(signer_bundle):
+def test_naive_or_regressing_clock_does_not_advance_state(signer_bundle):
     signer, _, state = signer_bundle
+    with pytest.raises(ValueError):
+        signer.sign(25.0, timestamp=datetime(2026, 1, 1))
     first = signer.sign(25.0, timestamp=STAMP)
     with pytest.raises(ValueError, match="backwards"):
         signer.sign(26.0, timestamp=STAMP - timedelta(seconds=1))
     assert state.pending(signer.identity) == (first,)
-    assert signer.sign(26.0, timestamp=STAMP).sequence == 1
+    assert first.sequence == 0 and signer.sign(26.0, timestamp=STAMP).sequence == 1
 
 
 def test_outbox_backpressure_preserves_chain(signer_bundle):
@@ -183,19 +182,10 @@ def test_encrypted_keys_and_no_overwrite(tmp_path):
     assert private.read_bytes() == original
 
 
-@pytest.mark.parametrize("bad_id", ["../sensor", "sensor:01", "sensor/01", "", "a" * 49])
-def test_key_generation_rejects_unsafe_identifiers(tmp_path, bad_id):
-    with pytest.raises(ValueError):
-        generate_sensor_bundle(tmp_path / "new", [bad_id], b"long-test-only-password")
-    assert not (tmp_path / "new").exists()
-
-
-def test_public_registry_has_no_private_key_paths(tmp_path):
+def test_key_bundle_rejects_unsafe_ids_and_publishes_no_private_paths(tmp_path):
+    for bad_id in ("../sensor", "sensor:01", "sensor/01", "", "a" * 49):
+        with pytest.raises(ValueError):
+            generate_sensor_bundle(tmp_path / "new", [bad_id], b"long-test-only-password")
+        assert not (tmp_path / "new").exists(), bad_id
     generate_sensor_bundle(tmp_path / "sensors", ["sensor_01"], b"long-test-only-password")
     assert "private_key" not in (tmp_path / "sensors/public_registry.json").read_text()
-
-
-def test_naive_timestamps_rejected(signer_bundle):
-    signer, _, _ = signer_bundle
-    with pytest.raises(ValueError):
-        signer.sign(25.0, timestamp=datetime(2026, 1, 1))

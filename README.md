@@ -7,7 +7,7 @@
 Track 2 · Earth-observation chain, in-situ segment
 
 ![Python 3.14](https://img.shields.io/badge/python-3.14-257de0)
-![Tests](https://img.shields.io/badge/tests-545%20passed-00b894)
+![Tests](https://img.shields.io/badge/tests-257%20passed-00b894)
 ![Data](https://img.shields.io/badge/data-WegenerNet%20%2B%20GeoSphere%20(CC%20BY%204.0)-666666)
 
 </div>
@@ -75,7 +75,7 @@ seeds never used during development. No number below was tuned on the test year.
 | Attacked stations quarantined by Layer 4 while the attack runs | **64 %**, median 90 min, only 0.07 false quarantines per station-month |
 | Layer 1: forged, replayed, reordered, deleted or unknown records | **all detected**, at 104 bytes per signed record |
 | Live detector on a laptop CPU | **1.1 s** per 5-minute tick for all stations, **1.3 GB** peak memory |
-| Test suite | **545 tests** passing |
+| Test suite | **257 tests** passing (246 without a local MQTT broker) |
 
 <p align="center">
   <img src="docs/figures/detector-vs-baselines.png" alt="On the 2024 test our detector catches 86 % of attacks against 64 % for standard statistical thresholds and 30 % for standard anomaly detection (Isolation Forest), and reaches a point F1 of 0.51, 3.1 and 53 times higher." width="100%">

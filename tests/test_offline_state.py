@@ -2,7 +2,6 @@
 
 The byte-identical memory-vs-disk export check is in tests/test_station_layers.py."""
 from datetime import datetime, timezone
-import gzip
 import sqlite3
 import pytest
 

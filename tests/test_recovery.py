@@ -77,15 +77,15 @@ def test_retry_same_payload_after_uncertain_delivery():
     assert publisher.connection_attempts==2
 
 
-@pytest.mark.parametrize('error',[PermissionError('denied'),ssl.SSLCertVerificationError('untrusted'),ValueError('invalid')])
-def test_authentication_and_validation_failures_not_retried(error):
-    class Connection:
-        def __init__(self,s): pass
-        def connect(self): raise error
-        def close(self): pass
-    publisher=ReconnectingPublisher(None,factory=Connection,sleep=lambda s:pytest.fail('must not retry'))
-    with pytest.raises(type(error)): publisher.connect()
-    assert publisher.connection_attempts==1
+def test_authentication_and_validation_failures_not_retried():
+    for error in (PermissionError('denied'),ssl.SSLCertVerificationError('untrusted'),ValueError('invalid')):
+        class Connection:
+            def __init__(self,s): pass
+            def connect(self): raise error
+            def close(self): pass
+        publisher=ReconnectingPublisher(None,factory=Connection,sleep=lambda s:pytest.fail('must not retry'))
+        with pytest.raises(type(error)): publisher.connect()
+        assert publisher.connection_attempts==1
 
 
 def test_retry_exhaustion_is_bounded():
@@ -119,9 +119,9 @@ def test_receiver_reconnects_only_transport_failures():
     assert broken.connection_attempts==0
 
 
-@pytest.mark.parametrize('kwargs',[{'attempts':True},{'attempts':0},{'initial_delay':float('inf')},{'initial_delay':3.0,'maximum_delay':1.0}])
-def test_invalid_retry_bounds(kwargs):
-    with pytest.raises(ValueError): RetryPolicy(**kwargs)
+def test_invalid_retry_bounds():
+    for kwargs in ({'attempts':True},{'attempts':0},{'initial_delay':float('inf')},{'initial_delay':3.0,'maximum_delay':1.0}):
+        with pytest.raises(ValueError): RetryPolicy(**kwargs)
 
 
 def test_idle_timeout_does_not_restart_receiver():

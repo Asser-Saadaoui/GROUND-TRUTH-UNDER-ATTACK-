@@ -17,7 +17,7 @@ from attacks.wire import break_chain, tamper_temperature
 from core.contracts import FeatureWindow
 from core.pipeline import WindowPipeline
 from core.processing.engine import ProcessingEngine
-from core.provenance.codec import decode_reading, encode_reading
+from core.provenance.codec import encode_reading
 from core.provenance.keyregistry import KeyRegistry
 from core.provenance.keys import key_id
 from core.provenance.signer import SensorSigner
@@ -46,17 +46,21 @@ def run(registry,payloads,**kwargs):
     return result,audit,received,adapter
 
 
-@pytest.mark.parametrize('case,expected',[
-    ('tamper',['bad_signature','valid','valid','valid']),
-    ('unknown',['unknown_sensor']),
-    ('duplicate',['valid','replay','valid','valid']),
-    ('delete',['valid','gap']),
-    ('reorder',['gap','valid','valid','valid']),
-    ('chain',['valid','chain_anomaly','valid','valid']),
-    ('old',['out_of_window']),
-    ('malformed',['malformed']),
-])
-def test_wire_security_and_recovery(tmp_path,case,expected):
+WIRE_CASES = {
+    'tamper':['bad_signature','valid','valid','valid'], 'unknown':['unknown_sensor'],
+    'duplicate':['valid','replay','valid','valid'], 'delete':['valid','gap'],
+    'reorder':['gap','valid','valid','valid'], 'chain':['valid','chain_anomaly','valid','valid'],
+    'old':['out_of_window'], 'malformed':['malformed'],
+}
+
+
+def test_wire_security_and_recovery(tmp_path):
+    for case,expected in WIRE_CASES.items():
+        wire_case(tmp_path/case,case,expected)
+
+
+def wire_case(tmp_path,case,expected):
+    tmp_path.mkdir()
     key,registry,p = crypto(tmp_path)
     if case=='tamper': records=(tamper_temperature(p[0],999.0),*p)
     elif case=='unknown':
@@ -71,7 +75,7 @@ def test_wire_security_and_recovery(tmp_path,case,expected):
         result,audit,received,_=run(registry,p[:1],replay_policy=ReplayPolicy(max_age_seconds=1))
     else: records=(b'bad',)
     if case!='old': result,audit,received,_=run(registry,records)
-    assert [v.status for v in result.events]==expected
+    assert [v.status for v in result.events]==expected, case
     assert len(audit)==len(expected)
     assert all(not item.ready_for_analysis for w in received for item in w.readings if item.provenance.status!='valid')
     if case in ('tamper','duplicate','reorder','chain'):
@@ -80,8 +84,13 @@ def test_wire_security_and_recovery(tmp_path,case,expected):
         assert not received and len(result.unassigned)==1
 
 
-@pytest.mark.parametrize('family', get_args(Family))
-def test_all_signed_attacks_reach_features_without_labels(tmp_path,family):
+def test_all_signed_attacks_reach_features_without_labels(tmp_path):
+    for family in get_args(Family):
+        signed_attack_case(tmp_path/family,family)
+
+
+def signed_attack_case(tmp_path,family):
+    tmp_path.mkdir()
     cfg=AttackConfig(family=family,sensors=('sensor_01','sensor_02'),start_index=3,template_c=(19.0,20.0))
     batch=inject(synthetic_measurements(),cfg)
     recording=sign_experiment(batch.measurements,tmp_path/'signers')

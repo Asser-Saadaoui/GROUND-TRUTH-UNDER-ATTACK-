@@ -37,7 +37,7 @@ that supports it.
 | Processing & local detection | Layer 2 `StationEngine`, Layer 3 live scorer: 1.1 s per 5-minute tick for 465 streams on a laptop CPU, identical alerts to the batch run |
 | Held-out standard attack & evasion | Your attack as a CSV of values (`--replace-csv`); 17 families in the generator; leave-one-family-out and evasion results in [layer3-detection.md § 10](layer3-detection.md#10-results) |
 | Metrics, efficiency & accessibility | Precision, recall, F1, false episodes per stream-day, detection delay, latency, memory ([jury-guide.md, metrics](jury-guide.md#metrics)); dashboard in a browser; the whole demo runs with Docker only |
-| Documentation & reproducibility | One command per step; cached stages; frozen manifest checked before the test; one-command Docker demo with a SHA-256-checked data pack; 560 tests (538 pass without the data, 545 with it; the rest need a local MQTT broker); executed notebooks |
+| Documentation & reproducibility | One command per step; cached stages; frozen manifest checked before the test; one-command Docker demo with a SHA-256-checked data pack; 257 tests (239 pass without the data, 246 with it; the rest need a local MQTT broker); executed notebooks |
 
 ## Rules
 

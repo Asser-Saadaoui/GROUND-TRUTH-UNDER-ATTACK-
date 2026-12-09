@@ -30,15 +30,19 @@ def synthetic():
     return values, starts, xy, ref
 
 
-@pytest.mark.parametrize("family", FAMILIES)
-def test_every_family_is_injected_inside_its_window_only(family):
+def test_every_family_is_injected_inside_its_window_only():
+    for family in FAMILIES:
+        injected_inside_window(family)
+
+
+def injected_inside_window(family):
     values, starts, xy, ref = synthetic()
     start = rain_start(values, 2, family, 288, 12) if family.startswith("rain") else 700
     amplitude = 0.0 if family == "rain_suppress" else 2.0
     spec = build_spec(family, site=2, sites_xy=xy, variable=0, amplitude=amplitude, start=start, minutes=60)
     inj = inject(values, starts, [spec], ref, CFG, 1)
     a, b = spec["start"], spec["end"]
-    assert not inj.events[0]["zero_impact"]
+    assert not inj.events[0]["zero_impact"], family
     assert inj.changed[a:b].any()
     assert not inj.changed[:a].any() and not inj.changed[b:].any()
     touched = np.flatnonzero(inj.changed.any(axis=(0, 1)))

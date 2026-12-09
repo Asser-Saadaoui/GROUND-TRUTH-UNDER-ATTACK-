@@ -21,6 +21,11 @@ NOW = datetime(2026, 10, 20, 12, tzinfo=timezone.utc)
 
 @pytest.fixture
 def rig(tmp_path):
+    return make_rig(tmp_path)
+
+
+def make_rig(tmp_path):
+    tmp_path.mkdir(parents=True, exist_ok=True)
     key = Ed25519PrivateKey.generate()
     registry = KeyRegistry.create(tmp_path / 'receiver.sqlite3')
     registry.enroll('sensor_01', key.public_key(), 'stream_01')
@@ -48,23 +53,24 @@ def test_valid_and_durable_replay(rig):
     assert [v.status for _, v in restarted.pending()] == ['valid', 'replay']
 
 
-@pytest.mark.parametrize('field,value', [('value', 99.0), ('unit', 'K'), ('sequence', 99),
-    ('prev_hash', b'x'*32), ('timestamp', '2026-10-20T12:00:01.000000Z'), ('quantity', 'humidity')])
-def test_tampering_does_not_poison_head(rig, field, value):
+def test_tampering_does_not_poison_head(rig):
     _, _, signer, verifier = rig
-    reading = signer.sign(24.0, timestamp=NOW)
-    tampered = SignedReading(**{**reading.model_dump(), field: value})
-    assert check(verifier, tampered).status == 'bad_signature'
+    for field, value in (('value', 99.0), ('unit', 'K'), ('sequence', 99), ('prev_hash', b'x'*32),
+                         ('timestamp', '2026-10-20T12:00:01.000000Z'), ('quantity', 'humidity')):
+        reading = signer.sign(24.0, timestamp=NOW)
+        tampered = SignedReading(**{**reading.model_dump(), field: value})
+        assert check(verifier, tampered).status == 'bad_signature', field
+        assert check(verifier, reading).status == 'valid', field
+    reading = signer.sign(24.0, timestamp=NOW)                        # signed by a key that is not enrolled
+    assert check(verifier, changed(reading, Ed25519PrivateKey.generate())).status == 'bad_signature'
     assert check(verifier, reading).status == 'valid'
 
 
-@pytest.mark.parametrize('field,value', [('sensor_id', 'intruder'), ('key_id', 'unregistered'), ('stream_id', 'reset')])
-def test_unknown_enrollment(rig, field, value):
+def test_unknown_enrollment(rig):
     key, _, signer, verifier = rig
-    reading = changed(signer.sign(24.0, timestamp=NOW), key, **{field: value})
-    verdict = check(verifier, reading)
-    assert verdict.status == 'unknown_sensor'
-    assert verdict.signature_verified is None
+    for field, value in (('sensor_id', 'intruder'), ('key_id', 'unregistered'), ('stream_id', 'reset')):
+        verdict = check(verifier, changed(signer.sign(24.0, timestamp=NOW), key, **{field: value}))
+        assert verdict.status == 'unknown_sensor' and verdict.signature_verified is None, field
 
 
 def test_revocation_and_atomic_rotation(rig):
@@ -113,10 +119,10 @@ def test_genesis_and_wrong_chain_do_not_advance(rig):
     assert check(verifier, second).status == 'valid'
 
 
-@pytest.mark.parametrize('seconds,status', [(-121,'out_of_window'), (-120,'valid'), (5,'valid'), (6,'out_of_window')])
-def test_time_boundaries(rig, seconds, status):
-    _, _, signer, verifier = rig
-    assert check(verifier, signer.sign(24.0, timestamp=NOW+timedelta(seconds=seconds))).status == status
+def test_time_boundaries(tmp_path):
+    for seconds, status in ((-121, 'out_of_window'), (-120, 'valid'), (5, 'valid'), (6, 'out_of_window')):
+        _, _, signer, verifier = make_rig(tmp_path / str(seconds))
+        assert check(verifier, signer.sign(24.0, timestamp=NOW+timedelta(seconds=seconds))).status == status, seconds
 
 
 def test_timestamp_regression_and_future_retry(rig):
@@ -131,17 +137,11 @@ def test_timestamp_regression_and_future_retry(rig):
     assert check(verifier, second).status == 'valid'
 
 
-def test_duplicate_before_age_classification(rig):
-    _, _, signer, verifier = rig
-    first = signer.sign(24.0, timestamp=NOW)
-    assert check(verifier, first).status == 'valid'
-    verifier.clock = lambda: NOW + timedelta(hours=1)
-    assert check(verifier, first).status == 'replay'
-
-
-def test_topic_mismatch_is_reported_even_with_a_bad_signature(rig):
+def test_topic_identity_is_checked_and_never_advances_the_stream(rig):
     _, _, signer, verifier = rig
     reading = signer.sign(24.0, timestamp=NOW)
+    verdict = check(verifier, reading, topic='sensors/raw/sensor_02')
+    assert verdict.status == 'chain_anomaly' and verdict.findings == ('topic_identity_mismatch',)
     junk = SignedReading(**{**reading.model_dump(), 'value': 99.0})
     verdict = check(verifier, junk, topic='sensors/raw/sensor_02')
     assert verdict.status == 'bad_signature'
@@ -162,31 +162,23 @@ def test_identical_resend_is_marked_but_other_replays_are_not(rig):
     second = signer.sign(25.0, timestamp=NOW)
     assert check(verifier, second).status == 'valid'
     assert check(verifier, first).findings == resend.findings          # older but still fresh: outbox resend
-    verifier.clock = lambda: NOW + timedelta(minutes=10)
-    assert check(verifier, first).findings == ('sequence_already_consumed',)          # stale copy: a replay
+    verifier.clock = lambda: NOW + timedelta(hours=1)
+    stale = check(verifier, first)                                    # a replay, not merely too old
+    assert stale.status == 'replay' and stale.findings == ('sequence_already_consumed',)
     verifier.clock = lambda: NOW
     other = changed(second, key, value=99.0)                          # same sequence, different signed bytes
     assert check(verifier, other).findings == ('sequence_already_consumed',)
     assert check(verifier, signer.sign(26.0, timestamp=NOW)).status == 'valid'        # stream unaffected
 
 
-def test_topic_binding_no_advance(rig):
-    _, _, signer, verifier = rig
-    reading = signer.sign(24.0, timestamp=NOW)
-    verdict = check(verifier, reading, topic='sensors/raw/sensor_02')
-    assert verdict.status == 'chain_anomaly'
-    assert verdict.findings == ('topic_identity_mismatch',)
-    assert check(verifier, reading, topic='sensors/raw/sensor_01').status == 'valid'
-
-
-@pytest.mark.parametrize('payload', [b'', b'junk', b'\xa0', b'x'*65537, b'\xbf\xff'])
-def test_malformed_is_durable_evidence(rig, payload):
+def test_malformed_is_durable_evidence(rig):
     import hashlib
     verifier = rig[3]
-    _, result = verifier.verify(payload)
-    assert result.status == 'malformed' and result.reading is None
-    assert result.raw_message_sha256 == hashlib.sha256(payload).digest()
-    assert verifier.pending()[0][1] == result
+    for payload in (b'', b'junk', b'\xa0', b'x'*65537, b'\xbf\xff'):
+        _, result = verifier.verify(payload)
+        assert result.status == 'malformed' and result.reading is None, payload[:8]
+        assert result.raw_message_sha256 == hashlib.sha256(payload).digest()
+        assert verifier.pending()[-1][1] == result
 
 
 def test_concurrent_duplicate_exactly_one_valid(rig):
@@ -259,13 +251,10 @@ def test_missing_state_never_recreated(tmp_path):
     assert not path.exists()
 
 
-@pytest.mark.parametrize('value', [-1, float('nan'), float('inf'), 86401, True])
-def test_invalid_time_policy(value):
-    with pytest.raises(ValueError):
-        ReplayPolicy(max_age_seconds=value)
-
-
-def test_naive_clock_rejected(rig):
+def test_invalid_time_policy_and_naive_clock_rejected(rig):
+    for value in (-1, float('nan'), float('inf'), 86401, True):
+        with pytest.raises(ValueError):
+            ReplayPolicy(max_age_seconds=value)
     verifier = rig[3]
     verifier.clock = lambda: datetime(2026, 1, 1)
     with pytest.raises(ValueError):
@@ -281,13 +270,6 @@ def test_independent_keys_and_streams(rig):
     assert check(verifier, reading).status == 'replay'
     registry.revoke('sensor_01', key_id(key))
     assert check(verifier, changed(reading, key, stream_id='stream_02')).status == 'revoked_key'
-
-
-def test_wrong_key_signature_for_enrolled_identity(rig):
-    _, _, signer, verifier = rig
-    reading = signer.sign(24.0, timestamp=NOW)
-    assert check(verifier, changed(reading, Ed25519PrivateKey.generate())).status == 'bad_signature'
-    assert check(verifier, reading).status == 'valid'
 
 
 def test_layer2_failure_retries_same_event_id(rig):
