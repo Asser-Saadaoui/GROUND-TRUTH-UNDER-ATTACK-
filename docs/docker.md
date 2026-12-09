@@ -10,7 +10,8 @@ docker compose up -d
 
 Open **http://127.0.0.1:8000** (set `DASHBOARD_PORT` in `.env` if 8000 is taken). The dashboard follows the
 replay as it runs: 12 h of data in about 5 minutes, with the spoofed station going trusted → suspicious →
-quarantined around the second minute. Run it again with `docker compose restart replay`.
+quarantined around the second minute. The replay then holds its final state for `DEMO_HOLD` seconds
+(default 60) and starts again from a fresh audit log, so the demo renews itself until `docker compose down`.
 
 ## What runs
 
@@ -20,7 +21,7 @@ quarantined around the second minute. Run it again with `docker compose restart 
 | `broker` | Mosquitto. Mutual TLS only, no anonymous access, each station may publish only on its own topic. |
 | `receiver` | Layer 1 verifier: prints a verdict for every record that arrives through the broker. |
 | `sensors` | Three stations signing a reading every 5 s and publishing it over mutual TLS. |
-| `replay` | Layers 1 to 4 over 12 h of the 155 WegenerNet stations with three attacks (spoofed sensor, records altered in transit, replayed record), one 5-minute interval every `DEMO_PACE` seconds (default 2). Writes the hash-chained audit log as it goes, then exits. |
+| `replay` | Layers 1 to 4 over 12 h of the 155 WegenerNet stations with three attacks (spoofed sensor, records altered in transit, replayed record), one 5-minute interval every `DEMO_PACE` seconds (default 2). Writes the hash-chained audit log as it goes, holds the result `DEMO_HOLD` seconds, then starts again. |
 | `dashboard` | Layer 4 analyst dashboard on that audit log; it refreshes itself every 10 s. |
 
 The live MQTT part and the 155-station replay are separate: the replay feeds Layer 1 in memory, because

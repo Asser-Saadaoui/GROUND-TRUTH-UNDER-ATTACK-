@@ -48,12 +48,14 @@ services:
     depends_on: {receiver: {condition: service_healthy}}
     restart: unless-stopped
 
-  replay:                    # Layers 1-4 on 12 h of the 155 stations with three attacks, written live to the audit log
+  replay:                    # Layers 1-4 on 12 h of the 155 stations with three attacks, written live; loops forever
     <<: *app
     command: >-
-      python -m scripts.demo_end_to_end --out /out/demo-audit-log.sqlite3 --pace ${DEMO_PACE:-2}
+      sh -c 'python -m scripts.demo_end_to_end --out /out/demo-audit-log.sqlite3 --pace ${DEMO_PACE:-2}
+      && sleep ${DEMO_HOLD:-60}'
     volumes: [data:/app/data, out:/out]
     depends_on: {init: {condition: service_completed_successfully}}
+    restart: unless-stopped
 
   dashboard:                 # Layer 4 analyst dashboard, follows the replay as it runs
     <<: *app
