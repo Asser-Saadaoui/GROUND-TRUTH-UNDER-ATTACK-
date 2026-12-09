@@ -716,19 +716,16 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
                              f'{" aria-current=page" if href == active else ""} title="{e(label)}">'
                              f'<span class="rail-ico">{icon(ic, 21)}{badge(counts.get(href))}</span>'
                              f'<span>{e(SHORT_LABELS.get(href, label))}</span></a>')
-        return (f'<nav class="rail" id="side" aria-label="main"><a class="rail-logo" href="/" aria-label="Ground Truth, overview">'
-                f'{icon("shield", 22)}</a><div class="rail-items">{"".join(parts)}</div></nav>')
+        return (f'<nav class="rail" id="side" aria-label="main"><a class="rail-logo" href="/" aria-label="HawkEye, overview">'
+                f'<img src="{asset("img/hawkeye-mark.svg")}" alt="" width="46" height="46"></a><div class="rail-items">{"".join(parts)}</div></nav>')
 
     def intro():
-        """Full-screen intro loader, played once per browser session (static/intro.js; skipped without JS)."""
-        word = "".join(f'<span style="--i:{i}">{e(c) if c != " " else "&nbsp;"}</span>' for i, c in enumerate("Ground Truth"))
-        strips = "".join(f'<i style="--i:{i}"></i>' for i in range(5))
-        return (f'<div class="intro" id="intro" aria-hidden="true"><div class="intro-strips">{strips}</div>'
-                f'<div class="intro-mark">{icon("shield", 44)}</div>'
-                f'<div class="intro-word">{word}</div>'
-                '<div class="intro-foot"><span class="intro-cap">Feldbach network<br>sensor trust &amp; response</span>'
-                '<span class="intro-count"><b id="intro-num">000</b><sup>%</sup></span></div>'
-                '<div class="intro-line"><span id="intro-bar"></span></div></div>')
+        """Landing screen, once per browser session: HAWKEYE in dots, click to enter (static/intro.js; none without JS)."""
+        return ('<div class="intro" id="intro"><div class="intro-rain" aria-hidden="true"></div>'
+                '<section class="intro-body"><p class="intro-text">Intelligent sensor network</p>'
+                '<button type="button" class="intro-launch" aria-label="Enter the HawkEye dashboard">'
+                '<span class="intro-logo" aria-hidden="true"></span></button>'
+                '<p class="intro-text" id="intro-prompt">Press HawkEye to enter</p></section></div>')
 
     def render(title, active, body, refresh=30, chain=None, head=""):
         chain = chain or reader.chain()
@@ -740,17 +737,19 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
                   '<input name="q" placeholder="Search sensors…" aria-label="search sensors"><kbd>/</kbd></form>')
         return HTMLResponse(f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light">{meta}<title>{e(title)} · Ground Truth</title><link rel="stylesheet" href="{asset("style.css")}">
+<meta name="color-scheme" content="light">{meta}<title>{e(title)} · HawkEye</title><link rel="icon" type="image/svg+xml" href="{asset("img/hawkeye-mark.svg")}">
+<link rel="stylesheet" href="{asset("style.css")}">
 <script src="{asset("intro.js")}"></script><script src="{asset("live.js")}" defer></script><script src="{asset("motion.js")}" defer></script>{head}</head>
 <body{data}>{intro()}<div class="frame">{rail(active)}<div class="content">
-<header class="topbar"><a class="wordmark" href="/">Ground Truth<small>Feldbach · {nav_counts()["total"]} stations</small></a>
+<header class="topbar"><a class="wordmark" href="/"><img src="{asset("img/hawkeye-logo.png")}" alt="HawkEye" width="160" height="41"><small>Feldbach · {nav_counts()["total"]} stations</small></a>
 {search}<div class="status">{live}</div></header>
 <main class="sheet">{chain_banner(chain)}{network_banner()}{body}</main>
 </div></div></body></html>""", headers={"Cache-Control": "no-cache"})
 
     def missing():
-        return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="5"><title>No audit log · Layer 4</title>
-<link rel="stylesheet" href="{asset("style.css")}"></head><body><header><div class="brand"><h1>Sensor trust and response</h1></div></header>
+        return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="5"><title>No audit log · HawkEye</title>
+<link rel="icon" type="image/svg+xml" href="{asset("img/hawkeye-mark.svg")}"><link rel="stylesheet" href="{asset("style.css")}"></head>
+<body><header><div class="brand"><img class="brand-logo" src="{asset("img/hawkeye-logo.png")}" alt="HawkEye" width="160" height="41"><h1>Sensor trust and response</h1></div></header>
 <main><div class="banner error">Audit log not found: <span class="mono">{e(reader.path)}</span></div>
 <p>Build the demo log with <span class="mono">python -m scripts.demo_end_to_end</span>. This page reloads every 5 s.</p></main></body></html>""")
 
