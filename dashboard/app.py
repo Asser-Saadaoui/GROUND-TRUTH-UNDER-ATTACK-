@@ -5,10 +5,8 @@
 
 It reads the hash-chained Layer 4 audit log. Its only write is an analyst release request, appended as
 an ``analyst_release`` entry that the Layer 4 engine applies at its next tick
-(``ResponseEngine.sync_releases``). A release always needs a token: ``CIS_RELEASE_TOKEN``, or, when it is
-not set, a random one generated at start and printed on the console. Release requests coming from another
-web origin are refused, so a page open in the analyst's browser cannot submit the form (CSRF). Set
-``CIS_AUDIT_ANCHOR_KEY`` to check (and sign) the audit head anchor. There is no user authentication: it
+(``ResponseEngine.sync_releases``). Releases need ``CIS_RELEASE_TOKEN`` (else a random token printed at
+start); cross-origin requests are refused. Set ``CIS_AUDIT_ANCHOR_KEY`` to check (and sign) the audit head anchor. There is no user authentication: it
 binds to 127.0.0.1 by default; put it behind an authenticating proxy before exposing it on a network.
 
 Every page works without JavaScript (a ``<noscript>`` refresh reloads it). ``static/live.js`` is a
@@ -640,7 +638,6 @@ def round_link(href, label):
 
 
 def release_token_or_new(token=None):
-    """The configured release token, else a random one printed on the console (releases always need one)."""
     if token:
         return token
     token = secrets.token_urlsafe(16)
@@ -649,10 +646,6 @@ def release_token_or_new(token=None):
 
 
 def same_origin(request):
-    """False when the browser says the request comes from another web origin (CSRF); True otherwise.
-
-    Browsers send ``Origin`` on every cross-origin form POST and ``Sec-Fetch-Site`` on all requests;
-    non-browser clients (curl, tests) send neither and are not affected."""
     if request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
         return False
     origin = request.headers.get("origin")
@@ -660,8 +653,7 @@ def same_origin(request):
 
 
 def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=None, network=None, stations=None):
-    """``release_token``: required for releases; None generates one (``release_token_or_new``).
-    ``tiles``: basemap tile URL template for /map (default ``CIS_MAP_TILES``, else OpenStreetMap;
+    """``tiles``: basemap tile URL template for /map (default ``CIS_MAP_TILES``, else OpenStreetMap;
     ``"off"`` or empty disables the basemap, so the browser makes no request outside this server).
     ``network``: CSV of the monitored grid sensors drawn on the map even before Layer 4 decides on them
     (default ``CIS_MAP_NETWORK``, else ``config/stations.csv``). ``stations``: the WegenerNet
@@ -1391,7 +1383,6 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
 
 
 def __getattr__(name):
-    """``app`` for ``uvicorn dashboard.app:app``, built on first use (so importing the module prints no token)."""
     if name == "app":
         globals()["app"] = create_app(os.environ.get("CIS_AUDIT_DB", ROOT / "local/demo-audit-log.sqlite3"),
                                       os.environ.get("CIS_RELEASE_TOKEN") or None)

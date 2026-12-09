@@ -28,13 +28,8 @@ The rule (thresholds and how they were measured: ``docs/layer4-thresholds.md``):
   same tick as a Layer 3 alert, quarantine the sensor. Leaving a provenance quarantine needs an analyst:
   :meth:`ResponseEngine.release` (or a release entry written by the dashboard into the audit log).
   ``gap`` is noted, not counted (a gap is not proof of deletion). ``unknown_sensor``/``malformed``
-  name no enrolled sensor: audited only. A ``replay`` that is a byte-identical resend of the stream's last
-  accepted record (finding ``duplicate_of_accepted_record``: lost PUBACK, QoS 1 redelivery) is audited but
-  not counted: it changes nothing.
-  Attribution: a failure counts against the sensor that *published* it. A verdict with the finding
-  ``topic_identity_mismatch`` (payload names another sensor than its topic) counts against the topic's
-  sensor (``publisher_id``, authenticated by mutual TLS and the broker ACL), never against the sensor
-  the payload claims; otherwise one compromised station could quarantine all the others.
+  name no enrolled sensor: audited only. A resend of the last accepted record is audited, not counted.
+  Failures count against the publishing sensor (``publisher_id``), not the one the payload names.
 * **Network alarm.** Layer 3's network check compares the whole network with independent stations; when
   it fires, every station's reading of that variable is alerted (``alert``), so none is released raw and
   none can serve to impute another: the variable is withheld network-wide while the alarm lasts. It is
@@ -74,15 +69,11 @@ VARIABLES = tuple(QUANTITIES)
 SHORT = ("T", "RH", "Precip")                      # the detector's names in reports/detection/selection.json
 FAILURES = frozenset({"bad_signature", "revoked_key", "replay", "out_of_window", "chain_anomaly"})
 NO_SENSOR = frozenset({"unknown_sensor", "malformed"})   # audit only
-MISMATCH = "topic_identity_mismatch"          # payload names another sensor than its authenticated topic
-RESEND = "duplicate_of_accepted_record"       # identical resend of the last accepted record
+MISMATCH = "topic_identity_mismatch"
+RESEND = "duplicate_of_accepted_record"
 
 
 def blamed_sensor(verdict):
-    """The sensor a verdict concerns in Layer 4, or None (audit only).
-
-    A topic/payload mismatch is the publisher's doing: it concerns the topic's sensor, not the one named in
-    the payload. Otherwise the reading's own sensor, unless the status names no enrolled sensor."""
     if MISMATCH in verdict.findings:
         return verdict.publisher_id
     if verdict.reading is None or verdict.status in NO_SENSOR:
@@ -91,7 +82,6 @@ def blamed_sensor(verdict):
 
 
 def is_failure(verdict):
-    """Whether a verdict counts as a provenance failure of its blamed sensor."""
     if MISMATCH in verdict.findings:
         return True
     return verdict.status in FAILURES and RESEND not in verdict.findings

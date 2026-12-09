@@ -131,8 +131,6 @@ class VerifiedReading(Contract):
     checked_at: UtcDatetime
     findings: tuple[Identifier, ...] = Field(default=(), max_length=32)
     raw_message_sha256: Hash32 | None = None
-    # The sensor whose authenticated transport identity (MQTT topic, bound to its TLS certificate by the
-    # broker ACL) delivered the message; None when the verifier was not given a topic.
     publisher_id: Identifier | None = None
 
     @model_validator(mode="after")

@@ -1,15 +1,4 @@
-"""L1b verification: authenticated sequence/chain changes and audit commit atomically.
-
-Two findings exist for Layer 4's attribution and are added on top of the status:
-
-* ``topic_identity_mismatch``: the payload names a different sensor than the topic it arrived on. The
-  topic is the authenticated identity (the broker ACL binds each TLS certificate to its own topic), so
-  the failure belongs to the publisher (``publisher_id``), never to the sensor the payload claims. It is
-  reported whatever the signature result, so a junk message cannot be blamed on another station.
-* ``duplicate_of_accepted_record``: a ``replay`` byte-identical to the stream's last accepted record,
-  i.e. a transport resend (lost PUBACK, QoS 1 redelivery). It is still a replay and still audited, but
-  it changes nothing and is not evidence of an attack.
-"""
+"""L1b verification: authenticated sequence/chain changes and audit commit atomically."""
 import hashlib
 import re
 from typing import Callable
@@ -27,7 +16,6 @@ TOPIC = re.compile(r'sensors/raw/([A-Za-z0-9][A-Za-z0-9_.:-]{0,63})')
 
 
 def publisher_of(topic: str | None) -> str | None:
-    """Sensor id of a ``sensors/raw/<id>`` topic; None for no topic or any other topic."""
     match = TOPIC.fullmatch(topic) if isinstance(topic, str) else None
     return match.group(1) if match else None
 
@@ -91,9 +79,7 @@ class Verifier:
                             status, findings = 'valid', ()
                             db.execute('UPDATE heads SET next_sequence=?,previous=?,timestamp=? WHERE sensor=? AND key_id=? AND stream=?',
                                        (reading.sequence + 1, record_hash(reading), reading.timestamp, *identity))
-                # Whatever the signature result: a payload naming another sensor than its topic is the
-                # publisher's failure, so mark it for Layer 4 attribution (the valid-signature path above
-                # already reports it as the status).
+                # flagged even on a bad signature, so Layer 4 blames the publisher
                 if topic is not None and topic != f'sensors/raw/{reading.sensor_id}' \
                         and 'topic_identity_mismatch' not in findings:
                     findings = (*findings, 'topic_identity_mismatch')

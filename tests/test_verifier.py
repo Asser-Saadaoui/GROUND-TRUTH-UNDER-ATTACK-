@@ -140,7 +140,6 @@ def test_duplicate_before_age_classification(rig):
 
 
 def test_topic_mismatch_is_reported_even_with_a_bad_signature(rig):
-    """Junk sent on sensor_02's topic while naming sensor_01: Layer 4 must be able to blame the publisher."""
     _, _, signer, verifier = rig
     reading = signer.sign(24.0, timestamp=NOW)
     junk = SignedReading(**{**reading.model_dump(), 'value': 99.0})

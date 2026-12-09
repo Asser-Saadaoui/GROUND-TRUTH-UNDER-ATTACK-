@@ -1,0 +1,31 @@
+{
+  "rss_mib_python_start": 28.5,
+  "rss_mib_after_imports": 212.0,
+  "rss_mib_after_loading_models_reference_tails": 784.4,
+  "rss_mib_after_recalibration": 872.0,
+  "rss_mib_peak": 1299.1,
+  "tails_kept_fraction": 0.01,
+  "tails_mib_static": 5.09,
+  "tails_mib_rolling": 0.4,
+  "model_files_mib": {
+    "extra_trees_Precip.joblib": 7.9,
+    "extra_trees_RH.joblib": 50.2,
+    "extra_trees_T.joblib": 48.7,
+    "hist_gb_Precip.joblib": 0.5,
+    "hist_gb_RH.joblib": 0.5,
+    "hist_gb_T.joblib": 0.5,
+    "isolation_Precip.joblib": 0.2,
+    "isolation_RH.joblib": 0.2,
+    "isolation_T.joblib": 0.2
+  },
+  "models_used_live": [
+    "extra_trees",
+    "hist_gb",
+    "unsupervised"
+  ],
+  "scored_snapshots": 61,
+  "latency_ms_p50": 1072.974737000095,
+  "latency_ms_p95": 1145.7813130000432,
+  "latency_ms_max": 3090.125962000002,
+  "note": "RSS = resident memory of this process (Linux VmRSS); peak from getrusage."
+}

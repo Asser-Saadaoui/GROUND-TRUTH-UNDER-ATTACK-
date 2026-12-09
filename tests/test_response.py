@@ -351,8 +351,6 @@ def test_real_layer1_tamper_and_replay(tmp_path, engine):
 
 
 def test_a_compromised_station_cannot_get_its_neighbour_quarantined(tmp_path, engine):
-    """With PEERS[0]'s credentials, an attacker sends junk naming CELL on PEERS[0]'s own topic (the only one
-    the broker lets it publish on). Every failure counts against PEERS[0], never against CELL."""
     from adapters.dataset import Measurement
     from attacks.scenario import DatasetExperiment
     from core.provenance.codec import decode_reading, encode_reading
@@ -385,8 +383,6 @@ def test_a_compromised_station_cannot_get_its_neighbour_quarantined(tmp_path, en
 
 
 def test_transport_resends_are_audited_but_not_counted(tmp_path, engine):
-    """Lost PUBACKs make a station resend its last record: three in the provenance window must not
-    quarantine it, while a replay of an older record still counts."""
     from adapters.dataset import Measurement
     from attacks.scenario import DatasetExperiment
     (tmp_path / "l1").mkdir()

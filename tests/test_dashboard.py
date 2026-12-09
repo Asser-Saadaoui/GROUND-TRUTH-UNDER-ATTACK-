@@ -80,8 +80,8 @@ def test_release_token_is_enforced(copy):
 
 
 def test_release_needs_a_token_even_when_none_is_configured(copy, capsys):
-    client = TestClient(create_app(copy))                         # no CIS_RELEASE_TOKEN
-    token = capsys.readouterr().err.strip().rsplit(" ", 1)[-1]   # printed at start for the analyst
+    client = TestClient(create_app(copy))
+    token = capsys.readouterr().err.strip().rsplit(" ", 1)[-1]
     form = {"sensor_id": "grid_y008_x038", "analyst": "analyst-1", "reason": "checked"}
     assert "Wrong release token" in client.post("/release", data=form).text
     assert 'name="token"' in client.get("/release").text
@@ -89,7 +89,6 @@ def test_release_needs_a_token_even_when_none_is_configured(copy, capsys):
 
 
 def test_cross_site_release_is_refused(copy):
-    """A page on another site, open in the analyst's browser, cannot submit the release form (CSRF)."""
     client = TestClient(create_app(copy, release_token="t"))
     form = {"sensor_id": "grid_y008_x038", "analyst": "x", "reason": "x", "token": "t"}
     for headers in ({"Origin": "https://evil.example"}, {"Sec-Fetch-Site": "cross-site"}):
