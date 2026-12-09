@@ -125,9 +125,9 @@ def build(values, flags, starts, ref: Reference, cfg, warmup_steps=None) -> Feat
     rh = values[..., 1]
     rh_sat = np.where(np.isfinite(rh), (rh >= fc["rh_saturation"]).astype(float), np.nan)
     rain_log = x[..., 2]
-    rain_nb = np.median(rain_log[:, nn], axis=2)
+    rain_nb = ops.neighbour_stat(rain_log, nn)
     rain_1h = np.log1p(np.maximum(ops.roll_sum_full(rain, w["short"]), 0))
-    rain_1h_ratio = rain_1h - np.median(rain_1h[:, nn], axis=2)
+    rain_1h_ratio = rain_1h - ops.neighbour_stat(rain_1h, nn)
     inject_cue = np.where((wet == 1) & (nb_wet == 0) & (rh < 90), rain_log, 0.0)
     suppress_cue = np.where((wet == 0) & (nb_wet >= 0.5), rain_nb, 0.0)
     for arr, name in ((inject_cue, "rain_inject_cue"), (suppress_cue, "rain_suppress_cue")):
@@ -197,7 +197,7 @@ def build(values, flags, starts, ref: Reference, cfg, warmup_steps=None) -> Feat
                 r, z_scan = ops.kriging_robust(z, r, gross, pv["Q"], pv["sigma"])
         z_krig = (r - pv["krig_center"]) / pv["krig_scale"]
         put("z_krig", z_krig)
-        nbmed = np.median(z[:, nn], axis=2)
+        nbmed = ops.neighbour_stat(z, nn)
         z_med6 = (z - nbmed - pv["med_center"]) / pv["med_scale"]
         put("z_med6", z_med6)
         farmed = np.stack([np.nanmedian(z[:, ref.far[s]], axis=1) for s in range(S)], axis=1) \
@@ -206,11 +206,8 @@ def build(values, flags, starts, ref: Reference, cfg, warmup_steps=None) -> Feat
         put("z_far", z_far)
         scan = np.full((T, S), np.nan)
         if v < 2:
-            full = np.isfinite(z).all(axis=1)
-            stat = np.abs(z_scan[full] @ pv["disc_W"]) / pv["disc_sd"]
-            sd = ref.discs["station_discs"]
-            scan[full] = np.stack([stat[:, sd[s]].max(axis=1) if len(sd[s]) else np.zeros(full.sum())
-                                   for s in range(S)], axis=1)
+            scan = ops.disc_scan(z_scan, pv["disc_W"], pv["disc_sd"], ref.discs["members"],
+                                 ref.discs["station_discs"], pv["sigma"])
         put("scan", scan)
         k1 = ops.roll(z_krig, w["short"], "mean")
         k6 = ops.roll(z_krig, w["medium"], "mean")
@@ -223,7 +220,7 @@ def build(values, flags, starts, ref: Reference, cfg, warmup_steps=None) -> Feat
         nb_d1 = nbmed - ops.lag(nbmed, 1)
         put("nb_d1", nb_d1)
         put("d1_vs_nb", (d1 - nb_d1) / pv["d1_scale"])
-        put("nb_spread", np.std(x[:, nn, v], axis=2))
+        put("nb_spread", ops.neighbour_stat(xv, nn, "std"))
         put("gain", ops.rolling_slope_ratio(z, nbmed, w["medium"]) - pv["gain_center"])
         # network
         area = np.nanmedian(xv, axis=1) if np.isnan(xv).any() else np.median(xv, axis=1)

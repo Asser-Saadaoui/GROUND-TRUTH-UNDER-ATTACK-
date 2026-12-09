@@ -96,6 +96,68 @@ def kriging_loo(z, Q, sigma):
     return out
 
 
+def neighbour_stat(a, nn, how="median", min_count=3):
+    """Median or std of each station's neighbours ``a[:, nn]``; with missing neighbours, of the present
+    ones if at least ``min_count``, else NaN. Identical to the plain numpy call on complete rows."""
+    vals = np.asarray(a, dtype=np.float64)[:, nn]
+    plain = np.median if how == "median" else np.std
+    if not np.isnan(vals).any():
+        return plain(vals, axis=2)
+    out = plain(vals, axis=2)
+    gap = np.isnan(out)
+    enough = gap & (np.isfinite(vals).sum(axis=2) >= min_count)
+    if enough.any():
+        robust = np.nanmedian if how == "median" else np.nanstd
+        out[enough] = robust(vals[enough], axis=1)
+    return out
+
+
+def disc_scan(z, W, sd, members, station_discs, sigma, min_stations=10, min_members=3):
+    """Patch scan: per station, the largest |disc statistic| over the discs containing it.
+
+    Complete rows use the fitted disc weights ``W``. Rows with missing stations (at least ``min_stations``
+    present) rebuild the weights from the kriging matrix of the present stations, as ``kriging_loo`` does;
+    a disc keeps only its present members and is skipped below ``min_members``.
+    """
+    z = np.asarray(z, dtype=np.float64)
+    T, S = z.shape
+    finite = np.isfinite(z)
+    full = finite.all(axis=1)
+    stat = np.full((T, len(members)), np.nan)
+    if full.any():
+        stat[full] = np.abs(z[full] @ W) / sd
+    done = full.copy()
+    patterns = {}
+    for t in np.flatnonzero(~full & (finite.sum(axis=1) >= min_stations)):
+        patterns.setdefault(finite[t].tobytes(), []).append(t)
+    for key, rows in patterns.items():
+        m = np.frombuffer(key, dtype=bool)
+        idx = np.flatnonzero(m)
+        pos = np.full(S, -1)
+        pos[idx] = np.arange(len(idx))
+        M = np.zeros((len(members), len(idx)))
+        for d, mem in enumerate(members):
+            p = pos[mem]
+            M[d, p[p >= 0]] = 1.0
+        keep = M.sum(axis=1) >= min_members
+        Qm = ok_precision(sigma[np.ix_(m, m)])
+        Mk = M[keep]
+        Wm = (Qm @ Mk.T) / np.sqrt(np.einsum("ij,jk,ik->i", Mk, Qm, Mk))
+        rows = np.asarray(rows)
+        stat[np.ix_(rows, np.flatnonzero(keep))] = np.abs(z[np.ix_(rows, idx)] @ Wm) / sd[keep]
+        done[rows] = True
+    out = np.full((T, S), np.nan)
+    with np.errstate(all="ignore"):
+        for s in range(S):
+            if not len(station_discs[s]):
+                out[done, s] = 0.0
+                continue
+            part = stat[done][:, station_discs[s]]
+            out[done, s] = np.where(np.isfinite(part).any(axis=1),
+                                    np.nanmax(np.where(np.isfinite(part), part, -np.inf), axis=1), np.nan)
+    return out
+
+
 def kriging_robust(z, r, outlier, Q, sigma, min_stations=10):
     """Leave-one-out kriging residuals computed WITHOUT gross outliers.
 

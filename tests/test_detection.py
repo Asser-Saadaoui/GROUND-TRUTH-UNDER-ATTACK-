@@ -109,6 +109,40 @@ def test_robust_kriging_predicts_every_station_without_the_outliers():
     np.testing.assert_allclose(z_clean[0, K], z[0, K])
 
 
+def test_neighbour_stat_skips_missing_neighbours():
+    a = np.array([[1.0, 2.0, 3.0, 4.0, 5.0], [1.0, np.nan, 3.0, 4.0, 5.0], [np.nan, np.nan, np.nan, 4.0, 5.0]])
+    nn = np.array([[1, 2, 3, 4]] * 5)
+    np.testing.assert_array_equal(ops.neighbour_stat(a[:1], nn), np.median(a[:1, nn], axis=2))
+    assert ops.neighbour_stat(a, nn)[1, 0] == 4.0
+    assert np.isnan(ops.neighbour_stat(a, nn)[2, 0])        # 2 of 4 neighbours: below min_count
+
+
+def test_disc_scan_survives_a_missing_station():
+    S = 15
+    sigma = _random_cov(S, 3)
+    Q = ops.ok_precision(sigma)
+    members = [np.arange(0, 5), np.arange(5, 10), np.arange(10, 15), np.arange(3, 8)]
+    station_discs = [np.asarray([d for d, m in enumerate(members) if s in m]) for s in range(S)]
+    M = np.zeros((len(members), S))
+    for d, m in enumerate(members):
+        M[d, m] = 1.0
+    W = (Q @ M.T) / np.sqrt(np.einsum("ij,jk,ik->i", M, Q, M))
+    sd = np.ones(len(members))
+    z = np.random.default_rng(4).multivariate_normal(np.zeros(S), sigma, size=2)
+    full = ops.disc_scan(z, W, sd, members, station_discs, sigma)
+    stat = np.abs(z @ W)
+    np.testing.assert_allclose(full[:, 12], stat[:, 2])
+    z[1, 0] = np.nan
+    scan = ops.disc_scan(z, W, sd, members, station_discs, sigma)
+    np.testing.assert_allclose(scan[0], full[0])
+    assert np.isfinite(scan[1]).all()
+    keep = np.arange(1, S)
+    Qm = ops.ok_precision(sigma[np.ix_(keep, keep)])
+    m2 = M[2, keep]
+    expected = abs(z[1, keep] @ (Qm @ m2) / np.sqrt(m2 @ Qm @ m2))
+    np.testing.assert_allclose(scan[1, 12], expected)
+
+
 def test_unchanged_run_counts_previous_equal_steps_and_resets_on_exclusion():
     x = np.array([1, 1, 1, 2, 2, np.nan, 3, 3], dtype=float)[:, None]
     np.testing.assert_array_equal(ops.unchanged_run(x, 0.0)[:, 0], [0, 1, 2, 0, 1, np.nan, 0, 1])
