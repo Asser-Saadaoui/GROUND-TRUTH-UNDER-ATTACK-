@@ -201,6 +201,21 @@
       ],
       "default": null,
       "title": "Raw Message Sha256"
+    },
+    "publisher_id": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Publisher Id"
     }
   },
   "required": [

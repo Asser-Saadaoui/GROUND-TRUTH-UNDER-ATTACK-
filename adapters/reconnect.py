@@ -31,7 +31,8 @@ def retryable(error):
 
 
 class ReconnectingPublisher:
-    """Retry identical bytes after uncertain PUBACK; verifier deduplicates repeats."""
+    """Retry identical bytes after uncertain PUBACK. The verifier reports the resend as a ``replay`` with the
+    finding ``duplicate_of_accepted_record``, which Layer 4 audits but does not count as an attack."""
     def __init__(self, settings, *, policy=None, factory=MQTTConnection, sleep=time.sleep):
         self.settings, self.policy = settings, policy or RetryPolicy()
         self.factory, self.sleep = factory, sleep

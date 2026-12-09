@@ -5,7 +5,9 @@
 
 It reads the hash-chained Layer 4 audit log. Its only write is an analyst release request, appended as
 an ``analyst_release`` entry that the Layer 4 engine applies at its next tick
-(``ResponseEngine.sync_releases``). Set ``CIS_RELEASE_TOKEN`` to require a token for releases, and
+(``ResponseEngine.sync_releases``). A release always needs a token: ``CIS_RELEASE_TOKEN``, or, when it is
+not set, a random one generated at start and printed on the console. Release requests coming from another
+web origin are refused, so a page open in the analyst's browser cannot submit the form (CSRF). Set
 ``CIS_AUDIT_ANCHOR_KEY`` to check (and sign) the audit head anchor. There is no user authentication: it
 binds to 127.0.0.1 by default; put it behind an authenticating proxy before exposing it on a network.
 
@@ -24,7 +26,9 @@ import json
 import math
 import os
 import re
+import secrets
 import sqlite3
+import sys
 import threading
 import time
 from collections import Counter
@@ -215,7 +219,9 @@ class AuditReader:
                   FROM audit_log WHERE kind = 'trust_decision' GROUP BY ts ORDER BY ts"""
         failures = ",".join(f"'{x}'" for x in sorted(PROVENANCE_FAILURES))
         failed_sql = f"""SELECT ts, COUNT(*) FROM audit_log WHERE kind = 'provenance_event'
-                         AND json_extract(payload, '$.status') IN ({failures}) GROUP BY ts"""
+                         AND json_extract(payload, '$.status') IN ({failures})
+                         AND instr(json_extract(payload, '$.findings'), 'duplicate_of_accepted_record') = 0
+                         GROUP BY ts"""
         names = ("ts", "sensors", "trusted", "suspicious", "quarantined", "mean_trust", "alerted", "changes")
 
         def compute():
@@ -633,8 +639,29 @@ def round_link(href, label):
 # ---------------------------------------------------------------------------------------------- app
 
 
+def release_token_or_new(token=None):
+    """The configured release token, else a random one printed on the console (releases always need one)."""
+    if token:
+        return token
+    token = secrets.token_urlsafe(16)
+    print(f"Dashboard release token (CIS_RELEASE_TOKEN not set): {token}", file=sys.stderr, flush=True)
+    return token
+
+
+def same_origin(request):
+    """False when the browser says the request comes from another web origin (CSRF); True otherwise.
+
+    Browsers send ``Origin`` on every cross-origin form POST and ``Sec-Fetch-Site`` on all requests;
+    non-browser clients (curl, tests) send neither and are not affected."""
+    if request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
+        return False
+    origin = request.headers.get("origin")
+    return origin is None or origin == f"{request.url.scheme}://{request.url.netloc}"
+
+
 def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=None, network=None, stations=None):
-    """``tiles``: basemap tile URL template for /map (default ``CIS_MAP_TILES``, else OpenStreetMap;
+    """``release_token``: required for releases; None generates one (``release_token_or_new``).
+    ``tiles``: basemap tile URL template for /map (default ``CIS_MAP_TILES``, else OpenStreetMap;
     ``"off"`` or empty disables the basemap, so the browser makes no request outside this server).
     ``network``: CSV of the monitored grid sensors drawn on the map even before Layer 4 decides on them
     (default ``CIS_MAP_NETWORK``, else ``config/stations.csv``). ``stations``: the WegenerNet
@@ -646,6 +673,7 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
     tiles = "" if tiles.strip().lower() in ("", "off", "none") else tiles.strip()
     anchor_key = anchor_key if anchor_key is not None else (os.environ.get("CIS_AUDIT_ANCHOR_KEY") or None)
     reader = AuditReader(db_path, anchor_key=anchor_key)
+    release_token = release_token_or_new(release_token)
     limits = Thresholds.from_policy(policy)
     app = FastAPI(title="Layer 4 dashboard", docs_url="/api/docs", redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -899,7 +927,9 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
             items.append((d["ts"], d["sensor_id"], f'{badge(d.get("previous_state"))} → {badge(d.get("state"))}', "state change"))
         for x in reader.events(["provenance_event", *RELEASE_KINDS], limit=limit):
             if x["kind"] == "provenance_event":
-                verb = "rejected" if x.get("status") in PROVENANCE_FAILURES | {"unknown_sensor", "malformed"} else "noted"
+                resend = "duplicate_of_accepted_record" in (x.get("findings") or ())
+                verb = ("rejected" if x.get("status") in PROVENANCE_FAILURES | {"unknown_sensor", "malformed"}
+                        and not resend else "noted")
                 items.append((x["ts"], x.get("sensor_id"), f'Layer 1 {verb} {e(x.get("quantity"))}: {e(x.get("status"))}', "Layer 1"))
             else:
                 items.append((x["ts"], x.get("sensor_id"), f'{e(x["kind"].replace("_", " "))} by {e(x.get("analyst", "")) or "—"}', "analyst"))
@@ -1231,8 +1261,7 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
     def release_page(message=""):
         held = [d for d in reader.latest() if d.get("state") == "quarantined" and d.get("cause") == "provenance"]
         pending = reader.pending_releases()
-        token_field = ('<label>Release token<input type="password" name="token" required autocomplete="off"></label>'
-                       if release_token else "")
+        token_field = '<label>Release token<input type="password" name="token" required autocomplete="off"></label>'
         cards = []
         for d in held:
             sid = d["sensor_id"]
@@ -1277,7 +1306,9 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
             return missing()
         form = {k: v[0].strip() for k, v in parse_qs((await request.body()).decode("utf-8", "replace")).items()}
         sensor_id, analyst, reason = form.get("sensor_id", ""), form.get("analyst", ""), form.get("reason", "")
-        if release_token and not hmac.compare_digest(form.get("token", ""), release_token):
+        if not same_origin(request):
+            return HTMLResponse('<p>Cross-site release request refused.</p>', status_code=403)
+        if not hmac.compare_digest(form.get("token", "").encode(), release_token.encode()):
             return release_page('<div class="banner error">Wrong release token.</div>')
         held = {d["sensor_id"] for d in reader.latest() if d.get("state") == "quarantined" and d.get("cause") == "provenance"}
         if sensor_id not in held:
@@ -1359,8 +1390,13 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
     return app
 
 
-app = create_app(os.environ.get("CIS_AUDIT_DB", ROOT / "local/demo-audit-log.sqlite3"),
-                 os.environ.get("CIS_RELEASE_TOKEN") or None)
+def __getattr__(name):
+    """``app`` for ``uvicorn dashboard.app:app``, built on first use (so importing the module prints no token)."""
+    if name == "app":
+        globals()["app"] = create_app(os.environ.get("CIS_AUDIT_DB", ROOT / "local/demo-audit-log.sqlite3"),
+                                      os.environ.get("CIS_RELEASE_TOKEN") or None)
+        return globals()["app"]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def main(argv=None):

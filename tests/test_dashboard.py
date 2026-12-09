@@ -57,12 +57,12 @@ def test_json_api(demo_db):
 
 
 def test_release_request_reaches_the_audit_log(copy):
-    client = TestClient(create_app(copy))
-    bad = client.post("/release", data={"sensor_id": "grid_y023_x023", "analyst": "a", "reason": "r"})
+    client = TestClient(create_app(copy, release_token="t"))
+    bad = client.post("/release", data={"sensor_id": "grid_y023_x023", "analyst": "a", "reason": "r", "token": "t"})
     assert "not waiting for a release" in bad.text                            # not in provenance quarantine
-    missing = client.post("/release", data={"sensor_id": "grid_y008_x038", "analyst": "", "reason": "r"})
+    missing = client.post("/release", data={"sensor_id": "grid_y008_x038", "analyst": "", "reason": "r", "token": "t"})
     assert "both required" in missing.text
-    ok = client.post("/release", data={"sensor_id": "grid_y008_x038", "analyst": "analyst-1",
+    ok = client.post("/release", data={"sensor_id": "grid_y008_x038", "analyst": "analyst-1", "token": "t",
                                        "reason": "forged messages traced; credentials rotated"}, follow_redirects=False)
     assert ok.status_code == 303
     assert "Release request recorded" in client.get(ok.headers["location"]).text
@@ -77,6 +77,28 @@ def test_release_token_is_enforced(copy):
     form = {"sensor_id": "grid_y008_x038", "analyst": "analyst-1", "reason": "checked"}
     assert "Wrong release token" in client.post("/release", data={**form, "token": "nope"}).text
     assert client.post("/release", data={**form, "token": "s3cret"}, follow_redirects=False).status_code == 303
+
+
+def test_release_needs_a_token_even_when_none_is_configured(copy, capsys):
+    client = TestClient(create_app(copy))                         # no CIS_RELEASE_TOKEN
+    token = capsys.readouterr().err.strip().rsplit(" ", 1)[-1]   # printed at start for the analyst
+    form = {"sensor_id": "grid_y008_x038", "analyst": "analyst-1", "reason": "checked"}
+    assert "Wrong release token" in client.post("/release", data=form).text
+    assert 'name="token"' in client.get("/release").text
+    assert client.post("/release", data={**form, "token": token}, follow_redirects=False).status_code == 303
+
+
+def test_cross_site_release_is_refused(copy):
+    """A page on another site, open in the analyst's browser, cannot submit the release form (CSRF)."""
+    client = TestClient(create_app(copy, release_token="t"))
+    form = {"sensor_id": "grid_y008_x038", "analyst": "x", "reason": "x", "token": "t"}
+    for headers in ({"Origin": "https://evil.example"}, {"Sec-Fetch-Site": "cross-site"}):
+        assert client.post("/release", data=form, headers=headers).status_code == 403
+    with AuditLog(copy) as log:
+        assert list(log.entries("analyst_release")) == []
+    same = client.post("/release", data=form, headers={"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"},
+                       follow_redirects=False)
+    assert same.status_code == 303
 
 
 def test_output_is_escaped(copy):
@@ -208,8 +230,8 @@ def test_sensor_page_tolerates_missing_quantities_and_p_values(copy):
 
 
 def test_release_form_is_disabled_while_a_request_is_pending(copy):
-    client = TestClient(create_app(copy))
-    form = {"sensor_id": "grid_y008_x038", "analyst": "analyst-1", "reason": "checked"}
+    client = TestClient(create_app(copy, release_token="t"))
+    form = {"sensor_id": "grid_y008_x038", "analyst": "analyst-1", "reason": "checked", "token": "t"}
     assert client.post("/release", data=form, follow_redirects=False).status_code == 303
     page = client.get("/release").text
     assert "waiting for Layer 4" in page and "Request release" not in page

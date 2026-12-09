@@ -28,7 +28,13 @@ The rule (thresholds and how they were measured: ``docs/layer4-thresholds.md``):
   same tick as a Layer 3 alert, quarantine the sensor. Leaving a provenance quarantine needs an analyst:
   :meth:`ResponseEngine.release` (or a release entry written by the dashboard into the audit log).
   ``gap`` is noted, not counted (a gap is not proof of deletion). ``unknown_sensor``/``malformed``
-  name no enrolled sensor: audited only.
+  name no enrolled sensor: audited only. A ``replay`` that is a byte-identical resend of the stream's last
+  accepted record (finding ``duplicate_of_accepted_record``: lost PUBACK, QoS 1 redelivery) is audited but
+  not counted: it changes nothing.
+  Attribution: a failure counts against the sensor that *published* it. A verdict with the finding
+  ``topic_identity_mismatch`` (payload names another sensor than its topic) counts against the topic's
+  sensor (``publisher_id``, authenticated by mutual TLS and the broker ACL), never against the sensor
+  the payload claims; otherwise one compromised station could quarantine all the others.
 * **Network alarm.** Layer 3's network check compares the whole network with independent stations; when
   it fires, every station's reading of that variable is alerted (``alert``), so none is released raw and
   none can serve to impute another: the variable is withheld network-wide while the alarm lasts. It is
@@ -68,6 +74,27 @@ VARIABLES = tuple(QUANTITIES)
 SHORT = ("T", "RH", "Precip")                      # the detector's names in reports/detection/selection.json
 FAILURES = frozenset({"bad_signature", "revoked_key", "replay", "out_of_window", "chain_anomaly"})
 NO_SENSOR = frozenset({"unknown_sensor", "malformed"})   # audit only
+MISMATCH = "topic_identity_mismatch"          # payload names another sensor than its authenticated topic
+RESEND = "duplicate_of_accepted_record"       # identical resend of the last accepted record
+
+
+def blamed_sensor(verdict):
+    """The sensor a verdict concerns in Layer 4, or None (audit only).
+
+    A topic/payload mismatch is the publisher's doing: it concerns the topic's sensor, not the one named in
+    the payload. Otherwise the reading's own sensor, unless the status names no enrolled sensor."""
+    if MISMATCH in verdict.findings:
+        return verdict.publisher_id
+    if verdict.reading is None or verdict.status in NO_SENSOR:
+        return None
+    return verdict.reading.sensor_id
+
+
+def is_failure(verdict):
+    """Whether a verdict counts as a provenance failure of its blamed sensor."""
+    if MISMATCH in verdict.findings:
+        return True
+    return verdict.status in FAILURES and RESEND not in verdict.findings
 
 
 def _key(ts):
@@ -217,9 +244,13 @@ class ResponseEngine:
                               {"event_id": event_id, "status": verdict.status, "findings": list(verdict.findings),
                                "quantity": raw.quantity if raw else None, "timestamp": raw.timestamp if raw else None,
                                "sequence": raw.sequence if raw else None, "value": raw.value if raw else None,
-                               "raw_message_sha256": verdict.raw_message_sha256.hex() if verdict.raw_message_sha256 else None},
-                              sensor_id=raw.sensor_id if raw else None, dedup_key=f"verdict:{event_id}")
-        if raw is not None and verdict.status not in NO_SENSOR:
+                               "raw_message_sha256": verdict.raw_message_sha256.hex() if verdict.raw_message_sha256 else None,
+                               "publisher_id": verdict.publisher_id,
+                               "claimed_sensor": raw.sensor_id if raw else None},
+                              sensor_id=(verdict.publisher_id if MISMATCH in verdict.findings
+                                         else raw.sensor_id if raw else None),
+                              dedup_key=f"verdict:{event_id}")
+        if raw is not None and blamed_sensor(verdict) is not None:
             if self.store is not None:
                 self.store.add(event_id, verdict)        # durable before Layer 1 acknowledges the event
             self.pending.append((event_id, verdict))
@@ -288,7 +319,7 @@ class ResponseEngine:
         arrived, later = defaultdict(list), []
         for event_id, verdict in self.pending:
             (later.append((event_id, verdict)) if verdict.reading.observed_at > ts
-             else arrived[verdict.reading.sensor_id].append((event_id, verdict)))
+             else arrived[blamed_sensor(verdict)].append((event_id, verdict)))
         self.pending = later
         consumed = [event_id for items in arrived.values() for event_id, _ in items]
         sensors = set(arrived) | {sid for (t, sid) in scores if t == key_time}
@@ -319,7 +350,7 @@ class ResponseEngine:
         p = self.policy
         sensor = self.sensors[sid]
         previous = sensor.state
-        failed = sorted({(v.reading.quantity, v.status, e) for e, v in items if v.status in FAILURES})
+        failed = sorted({(v.reading.quantity, v.status, e) for e, v in items if is_failure(v)})
         for _, v in items:
             if v.analysis_eligible:
                 sensor.units[v.reading.quantity] = v.reading.unit

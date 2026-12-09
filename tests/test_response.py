@@ -350,6 +350,73 @@ def test_real_layer1_tamper_and_replay(tmp_path, engine):
         session.close()
 
 
+def test_a_compromised_station_cannot_get_its_neighbour_quarantined(tmp_path, engine):
+    """With PEERS[0]'s credentials, an attacker sends junk naming CELL on PEERS[0]'s own topic (the only one
+    the broker lets it publish on). Every failure counts against PEERS[0], never against CELL."""
+    from adapters.dataset import Measurement
+    from attacks.scenario import DatasetExperiment
+    from core.provenance.codec import decode_reading, encode_reading
+    (tmp_path / "l1").mkdir()
+    session = DatasetExperiment(tmp_path / "l1", [CELL, *PEERS], "layer4-framing", offline_memory=True)
+    attacker = PEERS[0]
+    try:
+        for t in range(4):
+            verdicts, payloads = [], {}
+            for sensor in (CELL, *PEERS):
+                for q, (unit, v) in Q.items():
+                    m = Measurement(sensor_id=sensor, observed_at=at(t), quantity=q, value=v + t, unit=unit,
+                                    source_id="test", source_record_id=f"{sensor}:{q}:{t}")
+                    event_id, event, payloads[(sensor, q)] = session.verify(m)
+                    verdicts.append((event_id, event))
+            if t:
+                victim = decode_reading(payloads[(CELL, "T_z300m")])
+                junk = encode_reading(victim.model_copy(update={"value": victim.value + 9.0}))
+                event_id, event = session.verifier.verify(junk, topic=f"sensors/raw/{attacker}")
+                assert event.status == "bad_signature" and "topic_identity_mismatch" in event.findings
+                verdicts.append((event_id, event))
+            out = decide(engine, t, verdicts, scores(t))
+        assert out[CELL].state == "trusted" and out[CELL].provenance_failures_recent == 0
+        assert (out[attacker].state, out[attacker].cause) == ("quarantined", "provenance")
+        logged = list(engine.audit.entries("provenance_event"))
+        assert {e["sensor_id"] for e in logged} == {attacker}
+        assert {e["payload"]["claimed_sensor"] for e in logged} == {CELL}
+    finally:
+        session.close()
+
+
+def test_transport_resends_are_audited_but_not_counted(tmp_path, engine):
+    """Lost PUBACKs make a station resend its last record: three in the provenance window must not
+    quarantine it, while a replay of an older record still counts."""
+    from adapters.dataset import Measurement
+    from attacks.scenario import DatasetExperiment
+    (tmp_path / "l1").mkdir()
+    session = DatasetExperiment(tmp_path / "l1", [CELL, *PEERS], "layer4-resend", offline_memory=True)
+    try:
+        first = {}
+        for t in range(4):
+            verdicts = []
+            for sensor in (CELL, *PEERS):
+                for q, (unit, v) in Q.items():
+                    m = Measurement(sensor_id=sensor, observed_at=at(t), quantity=q, value=v + t, unit=unit,
+                                    source_id="test", source_record_id=f"{sensor}:{q}:{t}")
+                    event_id, event, payload = session.verify(m)
+                    first.setdefault((sensor, q), payload)
+                    verdicts.append((event_id, event))
+                    if sensor == CELL and q == "RH" and t:
+                        resend = session.verifier.verify(payload, topic=f"sensors/raw/{CELL}")
+                        assert resend[1].status == "replay" and "duplicate_of_accepted_record" in resend[1].findings
+                        verdicts.append(resend)
+            d = decide(engine, t, verdicts, scores(t))[CELL]
+        assert d.state == "trusted" and d.provenance_failures_recent == 0 and d.category == "nominal"
+        assert len([e for e in engine.audit.entries("provenance_event", sensor_id=CELL)]) == 3     # still audited
+        old = session.verifier.verify(first[(CELL, "Precip")], topic=f"sensors/raw/{CELL}")
+        assert old[1].status == "replay" and "duplicate_of_accepted_record" not in old[1].findings
+        d = decide(engine, 4, [old], scores(4))[CELL]
+        assert d.category == "provenance_failure" and d.provenance_failures_recent == 1
+    finally:
+        session.close()
+
+
 # ---------------------------------------------------------------- audit log
 
 def test_audit_log_is_append_only_and_tamper_evident(tmp_path):

@@ -1,5 +1,17 @@
-"""L1b verification: authenticated sequence/chain changes and audit commit atomically."""
+"""L1b verification: authenticated sequence/chain changes and audit commit atomically.
+
+Two findings exist for Layer 4's attribution and are added on top of the status:
+
+* ``topic_identity_mismatch``: the payload names a different sensor than the topic it arrived on. The
+  topic is the authenticated identity (the broker ACL binds each TLS certificate to its own topic), so
+  the failure belongs to the publisher (``publisher_id``), never to the sensor the payload claims. It is
+  reported whatever the signature result, so a junk message cannot be blamed on another station.
+* ``duplicate_of_accepted_record``: a ``replay`` byte-identical to the stream's last accepted record,
+  i.e. a transport resend (lost PUBACK, QoS 1 redelivery). It is still a replay and still audited, but
+  it changes nothing and is not evidence of an attack.
+"""
 import hashlib
+import re
 from typing import Callable
 from datetime import datetime
 
@@ -10,6 +22,14 @@ from core.contracts import VerifiedReading
 from core.provenance.codec import decode_reading, record_hash, signing_bytes
 from core.provenance.keyregistry import KeyRegistry
 from core.provenance.replay_protection import ReplayPolicy, require_utc, utc_now
+
+TOPIC = re.compile(r'sensors/raw/([A-Za-z0-9][A-Za-z0-9_.:-]{0,63})')
+
+
+def publisher_of(topic: str | None) -> str | None:
+    """Sensor id of a ``sensors/raw/<id>`` topic; None for no topic or any other topic."""
+    match = TOPIC.fullmatch(topic) if isinstance(topic, str) else None
+    return match.group(1) if match else None
 
 
 class Verifier:
@@ -53,6 +73,8 @@ class Verifier:
                         time_finding = self.policy.finding(reading.observed_at, now)
                         if topic is not None and topic != f'sensors/raw/{reading.sensor_id}':
                             status, findings = 'chain_anomaly', ('topic_identity_mismatch',)
+                        elif reading.sequence == head[0] - 1 and record_hash(reading) == head[1]:
+                            status, findings = 'replay', ('sequence_already_consumed', 'duplicate_of_accepted_record')
                         elif reading.sequence < head[0]:
                             status, findings = 'replay', ('sequence_already_consumed',)
                         elif time_finding:
@@ -69,9 +91,16 @@ class Verifier:
                             status, findings = 'valid', ()
                             db.execute('UPDATE heads SET next_sequence=?,previous=?,timestamp=? WHERE sensor=? AND key_id=? AND stream=?',
                                        (reading.sequence + 1, record_hash(reading), reading.timestamp, *identity))
+                # Whatever the signature result: a payload naming another sensor than its topic is the
+                # publisher's failure, so mark it for Layer 4 attribution (the valid-signature path above
+                # already reports it as the status).
+                if topic is not None and topic != f'sensors/raw/{reading.sensor_id}' \
+                        and 'topic_identity_mismatch' not in findings:
+                    findings = (*findings, 'topic_identity_mismatch')
             verdict = VerifiedReading(schema_version='1.0', reading=reading, status=status,
                                       signature_verified=signature, checked_at=now,
-                                      findings=findings, raw_message_sha256=digest)
+                                      findings=findings, raw_message_sha256=digest,
+                                      publisher_id=publisher_of(topic))
             event_id = db.execute('INSERT INTO events(verdict) VALUES (?)', (verdict.model_dump_json(),)).lastrowid
         return event_id, verdict
 

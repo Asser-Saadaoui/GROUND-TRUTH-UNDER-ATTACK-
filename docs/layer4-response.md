@@ -158,8 +158,10 @@ history) or logs why it ignored them.
 
 **Security.** Browsing only reads the database (read-only SQLite connection); the release form is the
 only write. Every value is HTML-escaped. There is no user login: the server binds to 127.0.0.1 by
-default. Set `CIS_RELEASE_TOKEN` to require a shared token for releases, and put the dashboard behind an
-authenticating proxy (with HTTPS) before exposing it on a network.
+default. A release always needs a token: `CIS_RELEASE_TOKEN`, or a random one generated at start and printed
+on the console when it is not set. Release requests from another web origin are refused (`Origin` /
+`Sec-Fetch-Site`), so a web page open in the analyst's browser cannot submit the form (CSRF). Put the
+dashboard behind an authenticating proxy (with HTTPS) before exposing it on a network.
 
 ## Demo data
 

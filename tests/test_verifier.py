@@ -139,6 +139,35 @@ def test_duplicate_before_age_classification(rig):
     assert check(verifier, first).status == 'replay'
 
 
+def test_topic_mismatch_is_reported_even_with_a_bad_signature(rig):
+    """Junk sent on sensor_02's topic while naming sensor_01: Layer 4 must be able to blame the publisher."""
+    _, _, signer, verifier = rig
+    reading = signer.sign(24.0, timestamp=NOW)
+    junk = SignedReading(**{**reading.model_dump(), 'value': 99.0})
+    verdict = check(verifier, junk, topic='sensors/raw/sensor_02')
+    assert verdict.status == 'bad_signature'
+    assert verdict.findings == ('ed25519_verification_failed', 'topic_identity_mismatch')
+    assert verdict.publisher_id == 'sensor_02'
+    genuine = check(verifier, reading, topic='sensors/raw/sensor_01')
+    assert genuine.status == 'valid' and genuine.publisher_id == 'sensor_01' and genuine.findings == ()
+    assert check(verifier, signer.sign(25.0, timestamp=NOW)).publisher_id is None      # no topic given
+
+
+def test_identical_resend_is_marked_but_other_replays_are_not(rig):
+    key, _, signer, verifier = rig
+    first = signer.sign(24.0, timestamp=NOW)
+    assert check(verifier, first).status == 'valid'
+    resend = check(verifier, first)                                   # lost PUBACK: same bytes again
+    assert resend.status == 'replay'
+    assert resend.findings == ('sequence_already_consumed', 'duplicate_of_accepted_record')
+    second = signer.sign(25.0, timestamp=NOW)
+    assert check(verifier, second).status == 'valid'
+    assert check(verifier, first).findings == ('sequence_already_consumed',)          # older record: a replay
+    other = changed(second, key, value=99.0)                          # same sequence, different signed bytes
+    assert check(verifier, other).findings == ('sequence_already_consumed',)
+    assert check(verifier, signer.sign(26.0, timestamp=NOW)).status == 'valid'        # stream unaffected
+
+
 def test_topic_binding_no_advance(rig):
     _, _, signer, verifier = rig
     reading = signer.sign(24.0, timestamp=NOW)
