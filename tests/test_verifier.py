@@ -340,3 +340,34 @@ def test_unsupported_state_version_fails_closed(rig):
         db.execute('PRAGMA user_version=99')
     with pytest.raises(ValueError, match='version'):
         KeyRegistry(registry.path)
+
+
+def test_operator_recovery_ignores_age_but_not_chain(rig):
+    _, registry, signer, verifier = rig
+    first, second, third = [signer.sign(float(i), timestamp=NOW) for i in range(3)]
+    assert check(verifier, first).status == 'valid'
+    assert check(verifier, third).status == 'gap'
+    verifier.clock = lambda: NOW + timedelta(hours=6)
+    assert check(verifier, second).status == 'out_of_window'      # the MQTT path stays strict
+    _, late = verifier.recover(encode_reading(second))
+    assert (late.status, late.findings) == ('valid', ('operator_recovery',))
+    assert [v.status for _, v in verifier.drain_backlog(('sensor_01', first.key_id, 'stream_01'))] == ['valid']
+    assert verifier.recover(encode_reading(third))[1].status == 'replay'
+
+
+def test_accept_loss_resumes_the_stream_and_is_logged(rig):
+    _, registry, signer, verifier = rig
+    records = [signer.sign(float(i), timestamp=NOW) for i in range(5)]
+    identity = ('sensor_01', records[0].key_id, 'stream_01')
+    assert check(verifier, records[0]).status == 'valid'
+    assert [check(verifier, r).status for r in records[3:]] == ['gap', 'gap']
+    with pytest.raises(ValueError):
+        verifier.accept_loss(identity, operator='', reason='x')
+    results = verifier.accept_loss(identity, operator='analyst-1', reason='records 1-2 lost in transit')
+    assert [v.reading.sequence for _, v in results] == [3, 4] and {v.status for _, v in results} == {'valid'}
+    assert verifier.next_sequence(identity) == 5
+    assert check(verifier, records[1]).status == 'replay'
+    with registry.transaction() as db:
+        assert db.execute('SELECT skipped_from, skipped_to FROM resyncs').fetchall() == [(1, 3)]
+    with pytest.raises(ValueError):
+        verifier.accept_loss(identity, operator='analyst-1', reason='again')

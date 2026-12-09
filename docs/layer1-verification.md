@@ -42,8 +42,10 @@ credentials. Provision the signer and authorize its new stream explicitly.
 The first record must be sequence zero with the zero genesis hash. A gap means
 missing continuity; it does not prove tampering. A gap record remains quarantined
 and can be resubmitted after missing predecessors arrive in order, provided all
-are still within the time policy. There is no automatic reanchoring or unsafe
-acceptance of an arbitrary initial head. Different validly signed content at an
+are still within the time policy. After a longer outage an operator recovers the
+archived records, or declares them lost, on the receiver (`scripts/manage_recovery.py`
+`recover` / `accept-loss`); both re-verify the stored gap backlog and every skip is
+logged. There is no automatic reanchoring or unsafe acceptance of an arbitrary initial head. Different validly signed content at an
 already-consumed sequence is conservatively a replay; this version does not
 separately classify signer equivocation.
 
@@ -65,9 +67,8 @@ trust. Retain the receiver database and protect it like signer state. A privileg
 local attacker or rollback to an old backup is outside software anti-rollback
 protection; a hardware/remote monotonic anchor is not claimed.
 
-Once a predecessor is permanently lost or too old, this conservative stream
-cannot continue normally. Recover the authenticated history within the chosen
-policy, or explicitly provision a new signer stream and enroll it locally.
+Once a predecessor is permanently lost or too old, the stream stops at a gap until
+an operator recovers the archived records or accepts the loss (see above).
 Preserve the old database/journal and record the administrative recovery. Do not
 reset sequence numbers or delete heads to make a demo pass. Retained-byte recovery, reconnection and
 the soak test are in [layer1-2-performance-reliability.md](layer1-2-performance-reliability.md).

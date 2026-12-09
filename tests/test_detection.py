@@ -196,6 +196,23 @@ def test_rolling_tails_use_the_two_blocks_before(tmp_path, monkeypatch):
         calibration.rolling_tails("2023-04-01", cfg)                                # a gap: last block too old
 
 
+def test_rolling_bank_keeps_missed_attacks_and_false_alarms(tmp_path, monkeypatch):
+    from core.detection import calibration, stages
+    monkeypatch.setattr(calibration, "BANK", tmp_path)
+    prior = Tails(0)
+    prior.sorted.update({("m", v, -1): np.arange(1000.0) for v in range(3)})
+    monkeypatch.setattr(stages, "rolling_for", lambda key, cfg, models=None: prior)
+    raw = np.full((2, 4, 3), 10.0)
+    raw[:, :2] = 5000.0                      # stations 0 and 1 alert (p = 1/1001)
+    raw[:, 2] = 20.0                         # station 2 is attacked but does not alert
+    changed = np.zeros((2, 4, 3), bool)
+    changed[:, [0, 2]] = True
+    stages.bank_operational("validation-01", "2023-01-15", {"m": raw}, np.ones_like(changed), changed,
+                            {"calibration": {"time_stride": 1}})
+    banked = np.load(tmp_path / "2023-01-15.npz")["m|0"]
+    np.testing.assert_array_equal(np.sort(banked), [10.0, 10.0, 20.0, 20.0, 5000.0, 5000.0])
+
+
 def test_network_alarm_flags_every_station_of_the_variable():
     p = {("m", "pooled"): np.full((5, 4), 0.5)}
     pol = {"model": "m", "mode": "pooled", "confirmation": "direct", "alpha": 0.01, "network_threshold": 4.0}

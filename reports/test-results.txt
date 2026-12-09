@@ -1,14 +1,14 @@
 ......................sss............................................... [ 13%]
 ........................................................................ [ 26%]
-............................................................sssssssssss. [ 40%]
-.............................................................s.......... [ 53%]
-........................................................................ [ 67%]
-........................................................................ [ 80%]
-........................................................................ [ 94%]
-...............................                                          [100%]
+...............................................................sssssssss [ 39%]
+ss..............................................................s....... [ 53%]
+........................................................................ [ 66%]
+........................................................................ [ 79%]
+........................................................................ [ 92%]
+......................................                                   [100%]
 =============================== warnings summary ===============================
 .venv/lib/python3.14/site-packages/fastapi/testclient.py:1
-  .venv/lib/python3.14/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  /home/trafalgar/GROUND-TRUTH-UNDER-ATTACK/.venv/lib/python3.14/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
     from starlette.testclient import TestClient as TestClient  # noqa
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
@@ -28,4 +28,4 @@ SKIPPED [1] tests/test_mqtt_broker.py:147: real broker tests require --run-broke
 SKIPPED [1] tests/test_mqtt_verification.py:26: real broker tests require --run-broker
 SKIPPED [1] tests/test_mqtt_verification.py:52: real broker tests require --run-broker
 SKIPPED [1] tests/test_processing_integration.py:87: real broker tests require --run-broker
-520 passed, 15 skipped, 1 warning in 134.56s (0:02:14)
+527 passed, 15 skipped, 1 warning in 137.24s (0:02:17)

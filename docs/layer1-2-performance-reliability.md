@@ -108,8 +108,18 @@ The entire range must exist before anything is sent. Choose the range using
 trusted receiver gap/head information. Resending does not modify receiver trust
 state, stream enrollment, timestamps, signatures or replay policy. The command
 reports broker acknowledgement, not receiver acceptance. Inspect actual verdicts.
-A late record beyond the default 120-second freshness bound is still rejected;
-an extended outage may require explicit enrollment of a new stream. Recovery
+A late record beyond the default 120-second freshness bound is still rejected over MQTT.
+After a longer outage, recover on the receiver instead:
+
+```text
+python -m scripts.manage_recovery --archive local/recovery.sqlite3 recover --local local --sensor sensor_01 --start 5 --stop 8
+python -m scripts.manage_recovery accept-loss --local local --sensor sensor_01 --operator analyst-1 --reason "records 5-7 lost"
+```
+
+`recover` checks signature, chain and order but not age; accepted records carry the finding
+`operator_recovery`. `accept-loss` is for records that are really gone: the head moves to the first
+record received after the hole, and the skip is written to the receiver's `resyncs` table. Both then
+re-verify the records stored as `gap` after the hole, so the stream continues. Recovery
 cannot reconstruct records absent from the archive. Local privileged database
 rollback and hostile disk replacement remain outside the software trust anchor.
 

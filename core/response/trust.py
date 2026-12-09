@@ -11,8 +11,9 @@ Two inputs, nothing else:
 A sensor is a station; Layer 1 ``sensor_id`` and Layer 3 ``site_id`` are the same id
 (``grid_y008_x023``). One tick is one 5-minute interval, named by its end (the readings' timestamp).
 Verdicts are buffered as they arrive; :meth:`ResponseEngine.step` closes one tick and decides.
-Verdicts *arriving* by the tick count against the sensor (a replayed old record counts when it
-arrives, not at its forged timestamp); only valid readings timestamped at the tick supply its value.
+Verdicts *arriving* by the tick count against the sensor (an old or future-dated rejected record counts
+when it arrives, not at its forged timestamp); only valid readings timestamped at the tick supply its value,
+and a valid reading timestamped after the tick waits for its own tick.
 
 The rule (thresholds and how they were measured: ``docs/layer4-thresholds.md``):
 
@@ -308,7 +309,8 @@ class ResponseEngine:
         key_time = _key(ts)
         arrived, later = defaultdict(list), []
         for event_id, verdict in self.pending:
-            (later.append((event_id, verdict)) if verdict.reading.observed_at > ts
+            # only valid readings wait for their own tick; a future-dated failure counts on arrival
+            (later.append((event_id, verdict)) if verdict.status == "valid" and verdict.reading.observed_at > ts
              else arrived[blamed_sensor(verdict)].append((event_id, verdict)))
         self.pending = later
         consumed = [event_id for items in arrived.values() for event_id, _ in items]

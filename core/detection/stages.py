@@ -89,7 +89,8 @@ def stage_hash(stage):
     for s in ORDER[:ORDER.index(stage) + 1]:
         h.update(inspect.getsource(globals()[f"stage_{s}"]).encode())
     helpers = (BASE_HELPERS if ORDER.index(stage) >= ORDER.index("models") else ()) + \
-              (EVAL_HELPERS if ORDER.index(stage) >= ORDER.index("select") else ())
+              (EVAL_HELPERS if ORDER.index(stage) >= ORDER.index("select") else ()) + \
+              (("bank_operational",) if ORDER.index(stage) >= ORDER.index("validation") else ())
     for name in helpers:
         h.update(inspect.getsource(globals()[name]).encode())
     h.update((ROOT / "adapters" / "wegenernet.py").read_bytes())
@@ -168,6 +169,19 @@ def rolling_for(key, cfg, models=None):
     if "rolling" not in cfg["calibration"]["modes"]:
         return None
     return rolling_tails(episode_start(key, cfg), cfg, models)
+
+
+def bank_operational(key, lo, raw, eligible, changed, cfg, triage_alpha=0.001):
+    """Bank an attacked block as in operation: drop only attacked points an alert sent to an analyst;
+    missed attacks and false alarms stay in the next blocks' rolling tails."""
+    keep = np.asarray(eligible, bool).copy()
+    rolling = rolling_for(key, cfg, models=set(raw))
+    if rolling is not None:
+        alerted = np.zeros_like(keep)
+        for p in p_values_for(raw, Tails(), None, modes=(), rolling=rolling).values():
+            alerted |= np.isfinite(p) & (p <= triage_alpha)
+        keep &= ~(alerted & np.asarray(changed, bool))
+    bank_put(lo, raw, keep, cfg["calibration"]["time_stride"])
 
 
 def network_scores(ref, ep, values, cfg):
@@ -347,9 +361,8 @@ def stage_validation(cfg):
                 arrays[f"{replay}|{m}"] = s.astype(np.float32)
             arrays[f"{replay}|eligible"] = fs.eligible
             arrays[f"{replay}|network"] = network_scores(ref, ep, values, cfg)
-            if replay == "nominal":
-                bank_put(lo, raw, fs.eligible, cfg["calibration"]["time_stride"])
             if replay == "attacked":
+                bank_operational(ep.key, lo, raw, fs.eligible, inj.changed, cfg)
                 st = months_season(ep)
                 for v in range(3):
                     for k, e in enumerate(inj.events):
@@ -847,10 +860,8 @@ def stage_test(cfg):
                 arrays[f"{replay}|{m}"] = s
             arrays[f"{replay}|eligible"] = fs.eligible
             arrays[f"{replay}|network"] = network_scores(ref, ep, values, cfg)
-            if replay == "nominal":
-                # rolling recalibration of the NEXT blocks uses this block's real data
-                # (in operation: the last 28 days, after the operator has cleared alerts)
-                bank_put(lo, raw, fs.eligible, cfg["calibration"]["time_stride"])
+            if replay == "attacked":
+                bank_operational(ep.key, lo, raw, fs.eligible, inj.changed, cfg)
             del fs, raw
         (WORK / "test").mkdir(parents=True, exist_ok=True)
         np.savez(WORK / "test" / f"{ep.key}.npz", **arrays)

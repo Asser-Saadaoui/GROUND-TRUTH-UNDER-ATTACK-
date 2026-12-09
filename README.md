@@ -7,7 +7,7 @@
 Track 2 · Earth-observation chain, in-situ segment
 
 ![Python 3.14](https://img.shields.io/badge/python-3.14-257de0)
-![Tests](https://img.shields.io/badge/tests-520%20passed-00b894)
+![Tests](https://img.shields.io/badge/tests-527%20passed-00b894)
 ![Data](https://img.shields.io/badge/data-WegenerNet%20%2B%20GeoSphere%20(CC%20BY%204.0)-666666)
 
 </div>
@@ -16,8 +16,8 @@ Track 2 · Earth-observation chain, in-situ segment
 
 A digital signature proves **who** sent a weather reading, not that the reading is **true**. An attacker
 who holds a valid key, or who controls a station, can still inject a fake value that passes every
-cryptographic check. This project defends against both threats on a real network of **155 weather
-stations**:
+cryptographic check. This project defends against both threats on **155 virtual stations** sampled
+from WegenerNet's 100 m weather grid, a product built from about 155 real sensors:
 
 - every reading is **signed and verified** (provenance);
 - it is **validated and aligned** (signal processing);
@@ -74,7 +74,8 @@ seeds never used during development. No number below was tuned on the test year.
 | Network-wide bias, checked against independent GeoSphere stations | **33 %** of the attacked points found |
 | Attacked stations quarantined by Layer 4 while the attack runs | **63 %**, median 92 min, only 0.05 false quarantines per station-month |
 | Layer 1: forged, replayed, reordered, deleted or unknown records | **all detected**, at 104 bytes per signed record |
-| Test suite | **520 tests** passing |
+| Live detector on a laptop CPU | **1.1 s** per 5-minute tick for all stations, **1.3 GB** peak memory |
+| Test suite | **527 tests** passing |
 
 <p align="center">
   <img src="docs/figures/detector-vs-baselines.png" alt="On the 2024 test our detector catches 85 % of attacks against 70 % for standard statistical thresholds and 32 % for standard anomaly detection (Isolation Forest), and reaches a point F1 of 0.51, 2.4 and 47 times higher." width="100%">
@@ -188,7 +189,7 @@ python -m scripts.make_readme_figures                               # -> docs/fi
 - **WegenerNet Level 2 v8.0** (release 2025.1): 5-minute grids of the Feldbach region, Austria, from the
   Wegener Center, University of Graz. DOI
   [10.25364/WEGC/WPS8.0-2025.1](https://doi.org/10.25364/WEGC/WPS8.0-2025.1), CC BY 4.0. Years
-  2022–2024, sampled every 1.5 km into 155 stations.
+  2022–2024, sampled every 1.5 km into 155 virtual stations (one 100 m pixel each).
 - **GeoSphere Austria TAWES** stations, 10-minute data (Data Hub `klima-v2-10min`, CC BY 4.0). These are
   used by the network check.
 

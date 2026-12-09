@@ -18,7 +18,7 @@ that supports it.
 
 | Goal | Status | Evidence |
 | --- | --- | --- |
-| Use authentic public data | Done | WegenerNet Level 2 v8.0 (doi:10.25364/WEGC/WPS8.0-2025.1), 155 stations sampled from the 5-minute grids; GeoSphere Austria Data Hub `klima-v2-10min`; both CC BY 4.0 |
+| Use authentic public data | Done | WegenerNet Level 2 v8.0 (doi:10.25364/WEGC/WPS8.0-2025.1), 155 virtual stations (one 100 m pixel every 1.5 km) sampled from the 5-minute grids; GeoSphere Austria Data Hub `klima-v2-10min`; both CC BY 4.0 |
 | Apply the common standard scenario | Done | One chronological protocol: train 2022, calibrate and select on 2023, test 2024 once with the frozen rule. Any further attack can be scored with the same frozen detector: `scripts/try_detector.py --replace-csv` and, through all four layers, `scripts/demo_end_to_end.py --replace-csv` ([jury-guide.md § 6–7](jury-guide.md)) |
 | Detect or prevent the attack | Done | Layer 1 prevents tampering in transit and in storage; Layer 3 detects correctly signed false data; Layer 4 withholds or imputes the values of suspicious stations |
 | Report detection quality | Done | 2024 test, run once: 85 % of 437 attacks found while they run, median delay 5 min; point F1 0.513 (precision 0.763, recall 0.386); per variable, family, size and delay in [layer3-detection.md § 10](layer3-detection.md#10-results) |
@@ -37,7 +37,7 @@ that supports it.
 | Processing & local detection | Layer 2 `StationEngine`, Layer 3 live scorer: 1.1 s per 5-minute tick for 465 streams on a laptop CPU, identical alerts to the batch run |
 | Held-out standard attack & evasion | Your attack as a CSV of values (`--replace-csv`); 17 families in the generator; leave-one-family-out and evasion results in [layer3-detection.md § 10](layer3-detection.md#10-results) |
 | Metrics, efficiency & accessibility | Precision, recall, F1, false episodes per stream-day, detection delay, latency, memory ([jury-guide.md, metrics](jury-guide.md#metrics)); dashboard in a browser |
-| Documentation & reproducibility | One command per step; cached stages; frozen manifest checked before the test; 535 tests (513 pass without the data, 520 with it; the rest need a local MQTT broker); executed notebooks |
+| Documentation & reproducibility | One command per step; cached stages; frozen manifest checked before the test; 542 tests (520 pass without the data, 527 with it; the rest need a local MQTT broker); executed notebooks |
 
 ## Rules
 

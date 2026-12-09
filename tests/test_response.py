@@ -239,6 +239,15 @@ def test_replayed_old_record_counts_when_it_arrives(engine):
     assert d.evidence[0].provenance_status == "valid" and d.evidence[0].release == "raw"   # tick's own reading was fine
 
 
+def test_future_dated_failures_count_when_they_arrive(engine):
+    decide(engine, 0, tick(0), scores(0))
+    forged = [verdict(CELL, q, 0.0, 1, status=s, stamp=100_000)
+              for q, s in (("T_z300m", "bad_signature"), ("RH", "out_of_window"), ("Precip", "bad_signature"))]
+    d = decide(engine, 1, forged + tick(1), scores(1))[CELL]
+    assert d.provenance_failures_recent == 3 and (d.state, d.cause) == ("quarantined", "provenance")
+    assert engine.pending == []
+
+
 def test_future_readings_wait_and_unknown_or_malformed_create_no_sensor(engine):
     engine.on_verdict(*verdict(CELL, "RH", 60, 1))
     engine.on_verdict(*verdict("intruder_1", "RH", 60, 0, status="unknown_sensor"))
