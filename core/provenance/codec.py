@@ -59,13 +59,19 @@ def _preflight(data: bytes) -> None:
         raise ValueError("trailing CBOR content")
 
 
+def _fields(reading: SignedReading, exclude=frozenset()) -> dict:
+    data = SignedReading.model_validate(reading).model_dump(exclude=set(exclude))
+    if data.get("quality") is None:
+        data.pop("quality", None)      # v1 readings without a quality flag keep their exact bytes
+    return data
+
+
 def signing_bytes(reading: SignedReading) -> bytes:
-    checked = SignedReading.model_validate(reading)
-    return SIGNING_DOMAIN + cbor2.dumps(checked.model_dump(exclude={"signature"}), canonical=True)
+    return SIGNING_DOMAIN + cbor2.dumps(_fields(reading, {"signature"}), canonical=True)
 
 
 def encode_reading(reading: SignedReading) -> bytes:
-    data = cbor2.dumps(SignedReading.model_validate(reading).model_dump(), canonical=True)
+    data = cbor2.dumps(_fields(reading), canonical=True)
     if len(data) > MAX_PAYLOAD_BYTES:
         raise ValueError("reading exceeds transport limit")
     return data

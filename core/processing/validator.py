@@ -6,6 +6,8 @@ from core.contracts import ProcessedReading, VerifiedReading
 
 
 STATION_UNITS = {'T_z300m': 'K', 'RH': '%', 'Precip': 'mm'}
+# Physically plausible station values (source units); outside them the reading is flagged, not dropped.
+STATION_RANGES = {'T_z300m': (213.15, 333.15), 'RH': (0.0, 100.0), 'Precip': (0.0, 50.0)}
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,10 @@ def validate_reading(event: VerifiedReading) -> ProcessedReading:
         elif expected == 'K' and raw.value < 0:
             flags.append('below_absolute_zero')
         result = TemperatureResult(raw.value if not flags else None, tuple(flags))
+        low, high = STATION_RANGES[raw.quantity]
+        if result.value_c is not None and not low <= result.value_c <= high:
+            # kept for Layer 3, whose range feature scores it; the flag travels with the window
+            result = TemperatureResult(result.value_c, ('outside_physical_range',))
         normalized_unit = expected
     else:
         result = normalize_temperature(raw.value, raw.unit, raw.quantity)

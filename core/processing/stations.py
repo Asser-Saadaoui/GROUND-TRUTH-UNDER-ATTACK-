@@ -146,7 +146,7 @@ class StationEngine:
                 readings.append(item)
             hist = self.history[key]
             fields = temporal([v for v, _ in hist], *self.runs[key])
-            fields["qgrid"] = meta.get("quality")
+            fields["qgrid"] = item.provenance.reading.quality if item is not None else None   # signed, never evidence
             row[q + "__status"] = item.provenance.status if item is not None else "missing"
             row[q + "__eligible"] = bool(item is not None and item.ready_for_analysis)
             row[q + "__quality_flags"] = "|".join(item.quality_flags) if item is not None else "missing_observation"

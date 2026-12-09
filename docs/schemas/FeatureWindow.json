@@ -321,6 +321,18 @@
           ],
           "default": null
         },
+        "quality": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quality"
+        },
         "prev_hash": {
           "pattern": "^[0-9a-f]{64}$",
           "title": "Prev Hash",

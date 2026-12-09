@@ -200,7 +200,7 @@ def test_input_bounds_and_invalid_windows():
 
 
 @pytest.mark.parametrize('kwargs',[{'window_seconds':0},{'window_seconds':True},{'constant_tolerance_c':float('nan')},
-    {'neighbor_pairs':(('a','a'),)},{'reference_sources':('a','a')},{'max_sensors':101}])
+    {'neighbor_pairs':(('a','a'),)},{'reference_sources':('a','a')},{'max_sensors':1001}])
 def test_invalid_policy(kwargs):
     with pytest.raises(ValidationError): ProcessingPolicy(**kwargs)
 

@@ -13,6 +13,7 @@ from core.provenance.codec import decode_reading, encode_reading, record_hash, s
 from core.provenance.keyregistry import KeyRegistry
 from core.provenance.replay_protection import ReplayPolicy, require_utc, utc_now
 
+RESEND_MEMORY = 128     # the signer outbox bound: no honest resend is older than this
 TOPIC = re.compile(r'sensors/raw/([A-Za-z0-9][A-Za-z0-9_.:-]{0,63})')
 
 
@@ -74,7 +75,12 @@ class Verifier:
                         elif reading.sequence == head[0] - 1 and record_hash(reading) == head[1]:
                             status, findings = 'replay', ('sequence_already_consumed', 'duplicate_of_accepted_record')
                         elif reading.sequence < head[0]:
-                            status, findings = 'replay', ('sequence_already_consumed',)
+                            # an exact copy of a recently accepted record, still fresh, is a transport resend
+                            resend = time_finding is None and db.execute(
+                                'SELECT 1 FROM accepted WHERE sensor=? AND key_id=? AND stream=? AND sequence=? AND hash=?',
+                                (*identity, reading.sequence, record_hash(reading))).fetchone()
+                            status, findings = 'replay', (('sequence_already_consumed', 'duplicate_of_accepted_record')
+                                                          if resend else ('sequence_already_consumed',))
                         elif time_finding:
                             status, findings = 'out_of_window', (time_finding,)
                         elif reading.sequence > head[0]:
@@ -89,6 +95,10 @@ class Verifier:
                             status, findings = 'valid', ('operator_recovery',) if recovery else ()
                             db.execute('UPDATE heads SET next_sequence=?,previous=?,timestamp=? WHERE sensor=? AND key_id=? AND stream=?',
                                        (reading.sequence + 1, record_hash(reading), reading.timestamp, *identity))
+                            db.execute('INSERT OR REPLACE INTO accepted VALUES (?,?,?,?,?)',
+                                       (*identity, reading.sequence, record_hash(reading)))
+                            db.execute('DELETE FROM accepted WHERE sensor=? AND key_id=? AND stream=? AND sequence<?',
+                                       (*identity, reading.sequence - RESEND_MEMORY))
                 # flagged even on a bad signature, so Layer 4 blames the publisher
                 if topic is not None and topic != f'sensors/raw/{reading.sensor_id}' \
                         and 'topic_identity_mismatch' not in findings:

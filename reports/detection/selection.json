@@ -22,20 +22,20 @@
     "RH": {
       "model": "hist_gb",
       "mode": "rolling",
-      "confirmation": "direct",
-      "alpha": 0.0003,
+      "confirmation": "hybrid",
+      "alpha": 0.001,
       "unsup_alpha": null,
       "network_threshold": 5.0,
       "validation_stations_only": {
-        "f1": 0.3142560681627957,
-        "precision": 0.872222318896062,
-        "recall": 0.19165385762463008,
-        "false_episodes_per_stream_day": 0.03886980961830319
+        "f1": 0.32618420246338625,
+        "precision": 0.8208679024149523,
+        "recall": 0.20352994256960855,
+        "false_episodes_per_stream_day": 0.042414290208496824
       },
       "stream_budget": 0.04392225551850758,
       "best_f1_under_constraints": {
-        "policy": "hist_gb|rolling|direct|0.0003",
-        "f1": 0.3142560681627957
+        "policy": "hist_gb|rolling|hybrid|0.001",
+        "f1": 0.32618420246338625
       }
     },
     "Precip": {
@@ -77,10 +77,10 @@
         "confirmation": "hybrid",
         "alpha": 0.0003,
         "unsup_alpha": null,
-        "f1": 0.027201367840211394,
-        "precision": 0.39662553512969023,
-        "recall": 0.014083625438157235,
-        "false_episodes_per_stream_day": 0.029470962210598733
+        "f1": 0.026118241256443075,
+        "precision": 0.39778714436248686,
+        "recall": 0.013502396451820588,
+        "false_episodes_per_stream_day": 0.028276193472331217
       },
       "hist_gb": {
         "model": "hist_gb",
@@ -130,14 +130,14 @@
     "RH": {
       "unsupervised": {
         "model": "unsupervised",
-        "mode": "seasonal",
+        "mode": "rolling",
         "confirmation": "hybrid",
-        "alpha": 0.001,
+        "alpha": 0.003,
         "unsup_alpha": null,
-        "f1": 0.27104087751208417,
-        "precision": 0.4970824662341372,
-        "recall": 0.186316119510274,
-        "false_episodes_per_stream_day": 0.026603517238756695
+        "f1": 0.2754808283781013,
+        "precision": 0.4833223012058595,
+        "recall": 0.1926403450411801,
+        "false_episodes_per_stream_day": 0.042653243956150326
       },
       "isolation forest": {
         "model": "isolation",
@@ -145,21 +145,21 @@
         "confirmation": "hybrid",
         "alpha": 0.0003,
         "unsup_alpha": null,
-        "f1": 0.007718231478708523,
-        "precision": 0.4510412051395658,
-        "recall": 0.003892419341271116,
-        "false_episodes_per_stream_day": 0.025329097251271342
+        "f1": 0.0073068853926786985,
+        "precision": 0.46906965416463714,
+        "recall": 0.0036821216361926173,
+        "false_episodes_per_stream_day": 0.023497118519261152
       },
       "hist_gb": {
         "model": "hist_gb",
-        "mode": "pooled",
-        "confirmation": "direct",
-        "alpha": 0.0003,
+        "mode": "rolling",
+        "confirmation": "hybrid",
+        "alpha": 0.001,
         "unsup_alpha": null,
-        "f1": 0.31524262463766295,
-        "precision": 0.8779311549886423,
-        "recall": 0.192112688981165,
-        "false_episodes_per_stream_day": 0.038591030246040776
+        "f1": 0.32618420246338625,
+        "precision": 0.8208679024149523,
+        "recall": 0.20352994256960855,
+        "false_episodes_per_stream_day": 0.042414290208496824
       },
       "extra_trees alone": {
         "model": "extra_trees",
@@ -174,38 +174,38 @@
       },
       "extra_trees + unsupervised": {
         "model": "extra_trees",
-        "mode": "rolling",
+        "mode": "seasonal",
         "confirmation": "hybrid",
         "alpha": 0.0003,
         "unsup_alpha": 1e-06,
-        "f1": 0.3093438547251359,
-        "precision": 0.8306401751249102,
-        "recall": 0.19006324225530907,
-        "false_episodes_per_stream_day": 0.03644044651715925
+        "f1": 0.30929865671319234,
+        "precision": 0.8031039071393071,
+        "recall": 0.19153150259622076,
+        "false_episodes_per_stream_day": 0.034409339662104466
       },
       "best validation F1, any rule": {
         "model": "hist_gb",
-        "mode": "pooled",
-        "confirmation": "direct",
-        "alpha": 0.0003,
+        "mode": "rolling",
+        "confirmation": "hybrid",
+        "alpha": 0.001,
         "unsup_alpha": null,
-        "f1": 0.31524262463766295,
-        "precision": 0.8779311549886423,
-        "recall": 0.192112688981165,
-        "false_episodes_per_stream_day": 0.038591030246040776
+        "f1": 0.32618420246338625,
+        "precision": 0.8208679024149523,
+        "recall": 0.20352994256960855,
+        "false_episodes_per_stream_day": 0.042414290208496824
       }
     },
     "Precip": {
       "unsupervised": {
         "model": "unsupervised",
-        "mode": "pooled",
+        "mode": "rolling",
         "confirmation": "direct",
-        "alpha": 1e-06,
+        "alpha": 3e-06,
         "unsup_alpha": null,
-        "f1": 0.42530230139123654,
-        "precision": 0.30916824196597353,
-        "recall": 0.6811745106205748,
-        "false_episodes_per_stream_day": 0.00023895374765350324
+        "f1": 0.5244135144236166,
+        "precision": 0.5687850012174337,
+        "recall": 0.4864639733444398,
+        "false_episodes_per_stream_day": 0.00015930249843566882
       },
       "isolation forest": {
         "model": "isolation",
@@ -246,10 +246,10 @@
         "confirmation": "direct",
         "alpha": 3e-06,
         "unsup_alpha": 1e-06,
-        "f1": 0.8958356104492294,
-        "precision": 0.9427191166321601,
-        "recall": 0.8533944189920867,
-        "false_episodes_per_stream_day": 0.0035046549655847145
+        "f1": 0.9002642007926024,
+        "precision": 0.9549276039234003,
+        "recall": 0.8515201999167014,
+        "false_episodes_per_stream_day": 0.0027479680980152872
       },
       "best validation F1, any rule": {
         "model": "hist_gb",

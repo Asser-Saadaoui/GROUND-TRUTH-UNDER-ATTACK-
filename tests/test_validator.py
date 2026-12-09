@@ -83,3 +83,13 @@ def test_suspicious_but_possible_temperature_remains_evidence(verified):
     reading = SignedReading(**{**verified.reading.model_dump(), 'value': 1000.0})
     event = VerifiedReading(**{**verified.model_dump(), 'reading': reading})
     assert validate_reading(event).normalized_value == 1000.0
+
+
+@pytest.mark.parametrize('quantity,unit,value,flagged', [('RH', '%', 100.0, False), ('RH', '%', 140.0, True),
+    ('RH', '%', -1.0, True), ('Precip', 'mm', -0.1, True), ('Precip', 'mm', 17.0, False),
+    ('T_z300m', 'K', 400.0, True), ('T_z300m', 'K', 280.0, False)])
+def test_station_values_outside_physical_range_are_flagged_and_kept(verified, quantity, unit, value, flagged):
+    reading = SignedReading(**{**verified.reading.model_dump(), 'quantity': quantity, 'unit': unit, 'value': value})
+    result = validate_reading(VerifiedReading(**{**verified.model_dump(), 'reading': reading}))
+    assert result.normalized_value == value
+    assert ('outside_physical_range' in result.quality_flags) == flagged

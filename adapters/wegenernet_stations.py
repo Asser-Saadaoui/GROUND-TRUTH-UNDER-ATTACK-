@@ -5,7 +5,7 @@ pixels 1.5 km apart) acts as one sensor, with the id the detector uses (``grid_y
 5-minute interval gives three readings per station: ``T_z300m`` (K), ``RH`` (%) and ``Precip`` (mm),
 in source units and with the exact float32 value of the daily NetCDF file. The evidence of a reading
 names the file (SHA-256), its row and the grid cell, and carries the pixel's QGrid value (0-2,
-0 = clean). QGrid is source quality metadata: it travels with the evidence and is not signed.
+0 = clean). QGrid is signed with the reading (``SignedReading.quality``) and also kept in the evidence.
 
 Timestamps are interval ends, as in WegenerNet: the file of day D holds the intervals ending at
 D 00:00 ... D 23:55. A missing day, or an interval whose time stamps are corrupt (one archive file,
@@ -164,12 +164,13 @@ class StationSource:
                         v, flag = values[q][k, s], quality[q][k, s]
                         value = float(v) if np.isfinite(v) else None
                         oid = observation_id(digest, q, end, int(yi[s]), int(xi[s]))
+                        quality_value = float(flag) if np.isfinite(flag) else None
                         samples.append(Measurement(sensor_id=sid, observed_at=end, quantity=q, value=value, unit=unit,
-                                                   location=self.locations[sid], source_id=SOURCE_ID,
-                                                   source_record_id=oid))
+                                                   location=self.locations[sid], quality=quality_value,
+                                                   source_id=SOURCE_ID, source_record_id=oid))
                         evidence.append({"observation_id": oid, "source_id": SOURCE_ID, "file": name,
                                          "file_sha256": digest, "file_row": int(rows[k]), "y": int(yi[s]),
                                          "x": int(xi[s]), "timestamp": end.isoformat(), "sensor_id": sid,
                                          "quantity": q, "raw_value": value, "unit": unit, "quality_field": field,
-                                         "quality": float(flag) if np.isfinite(flag) else None})
+                                         "quality": quality_value})
                 yield end, samples, evidence

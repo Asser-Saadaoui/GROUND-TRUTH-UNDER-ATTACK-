@@ -101,6 +101,7 @@ class SignedReading(Contract):
     value: FiniteNumber | None
     unit: Unit
     location: Location | None = None
+    quality: FiniteNumber | None = None     # source quality flag (e.g. WegenerNet QGrid); omitted on the wire when None
     prev_hash: Hash32
     signature: Signature64
 

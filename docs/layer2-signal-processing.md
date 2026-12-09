@@ -39,6 +39,12 @@ evidence, and have no normalized value. Large but possible temperatures are not
 clipped or classified as safe. Detecting false but correctly signed data remains
 L3's responsibility.
 
+Station readings outside physically plausible ranges (T 213.15–333.15 K, RH 0–100 %,
+rain 0–50 mm per 5 min) get `outside_physical_range`. The value is kept, because the
+detector scores how far it is out of range; the flag travels with the window. The
+QGrid value Layer 2 hands to the detector is the one signed with the reading, never
+the unsigned source evidence.
+
 The six original semantic cases have explicit tests in `tests/test_validator.py`:
 Celsius, Fahrenheit, Kelvin, incorrect types, nulls and unknown units. Missing
 required fields/timestamps are rejected by the existing envelope contract and
@@ -157,7 +163,7 @@ evaluation must use the same as-of policy rather than a retrospective advantage.
 
 ## Bounds, configuration and integration
 
-Defaults: at most 10,000 events, 100 sensors, 10,000 references and 128 windows per
+Defaults: at most 10,000 events, 1,000 sensors, 10,000 references and 128 windows per
 partition call. The existing FeatureWindow 10,000-reading/4,096-feature-per-group
 limits are preserved. Oversized inputs fail before partial output. Configuration
 is immutable and validated. `config/processing.example.json` is a template; the

@@ -8,7 +8,7 @@ import pytest
 
 from core.contracts import SignedReading
 from core.pipeline import ProvenancePipeline
-from core.provenance.codec import encode_reading, signing_bytes
+from core.provenance.codec import decode_reading, encode_reading, signing_bytes
 from core.provenance.keyregistry import KeyRegistry
 from core.provenance.keys import key_id
 from core.provenance.replay_protection import ReplayPolicy
@@ -161,7 +161,10 @@ def test_identical_resend_is_marked_but_other_replays_are_not(rig):
     assert resend.findings == ('sequence_already_consumed', 'duplicate_of_accepted_record')
     second = signer.sign(25.0, timestamp=NOW)
     assert check(verifier, second).status == 'valid'
-    assert check(verifier, first).findings == ('sequence_already_consumed',)          # older record: a replay
+    assert check(verifier, first).findings == resend.findings          # older but still fresh: outbox resend
+    verifier.clock = lambda: NOW + timedelta(minutes=10)
+    assert check(verifier, first).findings == ('sequence_already_consumed',)          # stale copy: a replay
+    verifier.clock = lambda: NOW
     other = changed(second, key, value=99.0)                          # same sequence, different signed bytes
     assert check(verifier, other).findings == ('sequence_already_consumed',)
     assert check(verifier, signer.sign(26.0, timestamp=NOW)).status == 'valid'        # stream unaffected
@@ -371,3 +374,15 @@ def test_accept_loss_resumes_the_stream_and_is_logged(rig):
         assert db.execute('SELECT skipped_from, skipped_to FROM resyncs').fetchall() == [(1, 3)]
     with pytest.raises(ValueError):
         verifier.accept_loss(identity, operator='analyst-1', reason='again')
+
+
+def test_quality_flag_is_signed_and_absent_flags_keep_v1_bytes(rig):
+    key, _, signer, verifier = rig
+    plain = signer.sign(24.0, timestamp=NOW)
+    assert b'quality' not in encode_reading(plain)
+    flagged = signer.sign(24.0, timestamp=NOW, quality=1.0)
+    assert check(verifier, plain).status == 'valid'
+    lowered = SignedReading(**{**flagged.model_dump(), 'quality': 0.0})
+    assert check(verifier, lowered).status == 'bad_signature'
+    assert check(verifier, flagged).status == 'valid'
+    assert decode_reading(encode_reading(flagged)).quality == 1.0

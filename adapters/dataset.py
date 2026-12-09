@@ -13,6 +13,7 @@ class Measurement(Contract):
     value: FiniteNumber | None
     unit: Unit = 'C'
     location: Location | None = None
+    quality: FiniteNumber | None = None
     source_id: Identifier
     source_record_id: str = Field(min_length=1, max_length=256)
 

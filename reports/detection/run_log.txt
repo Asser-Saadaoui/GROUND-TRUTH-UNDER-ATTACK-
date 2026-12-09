@@ -200,3 +200,49 @@
 [2026-12-09 12:55:43] validation: validation-01 done (17 events)
 [2026-12-09 12:56:13] validation: validation-03 done (17 events)
 [2026-12-09 12:56:43] validation: validation-05 done (17 events)
+[2026-12-09 12:57:14] validation: validation-07 done (17 events)
+[2026-12-09 12:57:46] validation: validation-09 done (17 events)
+[2026-12-09 12:58:19] validation: validation-11 done (17 events)
+[2026-12-09 12:58:53] validation: validation-13 done (17 events)
+[2026-12-09 12:59:30] validation: validation-15 done (17 events)
+[2026-12-09 13:00:02] validation: validation-17 done (17 events)
+[2026-12-09 13:00:36] validation: validation-19 done (17 events)
+[2026-12-09 13:01:09] validation: validation-21 done (17 events)
+[2026-12-09 13:01:44] validation: validation-23 done (17 events)
+[2026-12-09 13:02:15] validation: validation-25 done (17 events)
+[2026-12-09 13:02:16] validation: done in 427 s
+[2026-12-09 13:02:16] select: start
+[2026-12-09 13:02:31] select: validation-01.npz done
+[2026-12-09 13:02:46] select: validation-03.npz done
+[2026-12-09 13:03:00] select: validation-05.npz done
+[2026-12-09 13:03:14] select: validation-07.npz done
+[2026-12-09 13:03:29] select: validation-09.npz done
+[2026-12-09 13:03:43] select: validation-11.npz done
+[2026-12-09 13:03:57] select: validation-13.npz done
+[2026-12-09 13:04:11] select: validation-15.npz done
+[2026-12-09 13:04:25] select: validation-17.npz done
+[2026-12-09 13:04:39] select: validation-19.npz done
+[2026-12-09 13:04:53] select: validation-21.npz done
+[2026-12-09 13:05:07] select: validation-23.npz done
+[2026-12-09 13:05:22] select: validation-25.npz done
+[2026-12-09 13:05:22] select: done in 186 s
+[2026-12-09 13:05:22] validation_report: start
+[2026-12-09 13:06:27] validation_report: done in 65 s
+[2026-12-09 13:06:27] lofo: start
+[2026-12-09 13:07:36] lofo: T without offset: point recall 0.836 -> 0.834 (with unsupervised 0.917)
+[2026-12-09 13:08:43] lofo: T without drift: point recall 0.705 -> 0.703 (with unsupervised 0.703)
+[2026-12-09 13:09:57] lofo: T without spike: point recall 0.750 -> 0.750 (with unsupervised 0.750)
+[2026-12-09 13:11:09] lofo: T without noise: point recall 0.994 -> 0.481 (with unsupervised 0.487)
+[2026-12-09 13:12:21] lofo: T without flatline: point recall 0.560 -> 0.519 (with unsupervised 0.519)
+[2026-12-09 13:13:30] lofo: T without stuck: point recall 0.978 -> 0.942 (with unsupervised 0.954)
+[2026-12-09 13:14:45] lofo: T without multi_offset: point recall 0.466 -> 0.255 (with unsupervised 0.370)
+[2026-12-09 13:15:56] lofo: T without gain: point recall 0.733 -> 0.724 (with unsupervised 0.725)
+[2026-12-09 13:17:08] lofo: T without intermittent_offset: point recall 0.729 -> 0.716 (with unsupervised 0.720)
+[2026-12-09 13:18:14] lofo: T without realistic_replace: point recall 0.606 -> 0.563 (with unsupervised 0.595)
+[2026-12-09 13:19:25] lofo: T without cycle_shaped: point recall 0.706 -> 0.691 (with unsupervised 0.837)
+[2026-12-09 13:20:45] lofo: T without network_bias: point recall 0.001 -> 0.001 (with unsupervised 0.002)
+[2026-12-09 13:22:09] lofo: T without multivariate: point recall 0.729 -> 0.722 (with unsupervised 0.737)
+[2026-12-09 13:23:31] lofo: RH without offset: point recall 0.986 -> 0.965 (with unsupervised 0.965)
+[2026-12-09 13:24:52] lofo: RH without drift: point recall 0.481 -> 0.310 (with unsupervised 0.310)
+[2026-12-09 13:26:17] lofo: RH without spike: point recall 0.800 -> 0.600 (with unsupervised 0.600)
+[2026-12-09 13:27:38] lofo: RH without noise: point recall 0.840 -> 0.361 (with unsupervised 0.375)

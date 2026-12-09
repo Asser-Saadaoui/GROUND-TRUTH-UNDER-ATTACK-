@@ -42,6 +42,9 @@ class KeyRegistry:
                 raise ValueError('unsupported receiver database version')
             # Keep pending-count/routing bounded as the retained audit journal grows.
             db.execute('CREATE INDEX IF NOT EXISTS events_pending ON events(id) WHERE delivered=0')
+            # Recent accepted record hashes per stream, to recognise transport resends.
+            db.execute('CREATE TABLE IF NOT EXISTS accepted(sensor TEXT, key_id TEXT, stream TEXT, sequence INTEGER, '
+                       'hash BLOB NOT NULL, PRIMARY KEY(sensor,key_id,stream,sequence)) WITHOUT ROWID')
 
     @classmethod
     def create(cls, path: Path) -> 'KeyRegistry':

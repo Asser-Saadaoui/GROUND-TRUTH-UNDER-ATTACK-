@@ -18,7 +18,8 @@ class SensorSigner:
         self.state = state
 
     def sign(self, value: float | None, *, unit: str = "C", quantity: str = "temperature",
-             timestamp: datetime | None = None, location: Location | None = None) -> SignedReading:
+             timestamp: datetime | None = None, location: Location | None = None,
+             quality: float | None = None) -> SignedReading:
         stamp = timestamp if timestamp is not None else datetime.now(timezone.utc)
         if stamp.tzinfo is None or stamp.utcoffset() is None:
             raise ValueError("timezone-aware sensor timestamp required")
@@ -27,7 +28,7 @@ class SensorSigner:
         def create(sequence: int, previous: bytes) -> SignedReading:
             data = dict(schema_version="1.0", sensor_id=self.identity[0], key_id=self.identity[1],
                         stream_id=self.identity[2], timestamp=text, sequence=sequence,
-                        quantity=quantity, value=value, unit=unit, location=location,
+                        quantity=quantity, value=value, unit=unit, location=location, quality=quality,
                         prev_hash=previous, signature=bytes(64))
             unsigned = SignedReading(**data)
             signature = self.private_key.sign(signing_bytes(unsigned))

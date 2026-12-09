@@ -13,10 +13,10 @@ class ProcessingPolicy(Contract):
     spectral_min_samples: Annotated[StrictInt, Field(ge=8, le=10000)] = 8
     spectral_relative_jitter: Annotated[StrictFloat, Field(ge=0, le=0.1)] = 0.01
     max_events: Annotated[StrictInt, Field(ge=1, le=20000)] = 10000
-    max_sensors: Annotated[StrictInt, Field(ge=1, le=100)] = 100
+    max_sensors: Annotated[StrictInt, Field(ge=1, le=1000)] = 1000
     max_references: Annotated[StrictInt, Field(ge=1, le=10000)] = 10000
     neighbor_pairs: tuple[tuple[Identifier, Identifier], ...] = Field(default=(), max_length=10000)
-    spatial_max_age_seconds: Seconds = 10.0
+    spatial_max_age_seconds: Seconds = 300.0         # one 5-minute reporting interval
     spatial_max_distance_km: Annotated[StrictFloat, Field(gt=0, le=20040)] = 50.0
     reference_sources: tuple[Identifier, ...] = Field(default=(), max_length=100)
     reference_max_age_seconds: Seconds = 3600.0

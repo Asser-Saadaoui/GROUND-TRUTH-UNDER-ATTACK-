@@ -96,7 +96,7 @@ class DatasetExperiment:
         """Sign one measurement at its sensor; returns the wire bytes (not yet delivered)."""
         signer = self.signers[sample.sensor_id]
         reading = signer.sign(sample.value,unit=sample.unit,quantity=sample.quantity,
-                              timestamp=sample.observed_at,location=sample.location)
+                              timestamp=sample.observed_at,location=sample.location,quality=sample.quality)
         self.now = sample.observed_at
         signer.state.acknowledge(reading)
         return encode_reading(reading)

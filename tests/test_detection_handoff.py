@@ -18,20 +18,21 @@ T = datetime(2024, 3, 5, 10, 5, tzinfo=timezone.utc)
 STATIONS = ["grid_y008_x008", "grid_y008_x023"]
 
 
-def event(sensor, quantity, value, seq, status="valid"):
+def event(sensor, quantity, value, seq, status="valid", quality=0.0):
     raw = SignedReading(schema_version="1.0", sensor_id=sensor, key_id="k", stream_id="s",
                         timestamp=T.strftime("%Y-%m-%dT%H:%M:%S.%fZ"), sequence=seq, quantity=quantity,
-                        value=value, unit=Q[quantity][0], prev_hash=b"\0" * 32, signature=b"\0" * 64)
+                        value=value, unit=Q[quantity][0], quality=quality, prev_hash=b"\0" * 32, signature=b"\0" * 64)
     return VerifiedReading(schema_version="1.0", reading=raw, status=status,
                            signature_verified=status != "bad_signature", checked_at=T)
 
 
 def test_snapshot_from_rows_and_windows():
     engine = StationEngine(STATIONS, {STATIONS[0]: [STATIONS[1]], STATIONS[1]: [STATIONS[0]]}, Q)
-    events = [event(STATIONS[0], "T_z300m", 284.15, 0), event(STATIONS[0], "RH", 61.0, 1),
+    events = [event(STATIONS[0], "T_z300m", 284.15, 0), event(STATIONS[0], "RH", 61.0, 1, quality=1.25),
               event(STATIONS[0], "Precip", None, 2),                                   # signed missing value
               event(STATIONS[1], "T_z300m", 285.0, 3, "bad_signature"), event(STATIONS[1], "RH", 70.0, 4)]
-    evidence = [{"observation_id": str(i), "quality": q} for i, q in enumerate((0.0, 1.25, 0.0, 0.0, 0.0))]
+    # unsigned evidence says QGrid 2 everywhere; only the signed value may reach the detector
+    evidence = [{"observation_id": str(i), "quality": 2.0} for i in range(5)]
     out = engine.process(T, events, evidence)
     for add in ("row", "window"):
         snap = Snapshot(STATIONS + ["grid_y999_x999"], Q)
