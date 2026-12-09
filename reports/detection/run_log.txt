@@ -282,3 +282,8 @@
 [2026-12-09 13:53:27] validation: validation-19 done (17 events)
 [2026-12-09 13:54:34] validation: validation-21 done (17 events)
 [2026-12-09 13:55:42] validation: validation-23 done (17 events)
+[2026-12-09 13:56:50] validation: validation-25 done (17 events)
+[2026-12-09 13:56:50] validation: done in 770 s
+[2026-12-09 13:56:50] select: start
+[2026-12-09 13:57:33] select: validation-01.npz done
+[2026-12-09 13:58:14] select: validation-03.npz done
