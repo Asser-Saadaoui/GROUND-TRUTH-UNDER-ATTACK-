@@ -717,7 +717,7 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
                              f'<span class="rail-ico">{icon(ic, 21)}{badge(counts.get(href))}</span>'
                              f'<span>{e(SHORT_LABELS.get(href, label))}</span></a>')
         return (f'<nav class="rail" id="side" aria-label="main"><a class="rail-logo" href="/" aria-label="HawkEye, overview">'
-                f'<img src="{asset("img/hawkeye-mark.svg")}" alt="" width="46" height="46"></a><div class="rail-items">{"".join(parts)}</div></nav>')
+                f'<img src="{asset("img/hawkeye-mark-clear.svg")}" alt="" width="46" height="46"></a><div class="rail-items">{"".join(parts)}</div></nav>')
 
     def intro():
         """Landing screen, once per browser session: HAWKEYE in dots, click to enter (static/intro.js; none without JS)."""
@@ -741,7 +741,7 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
 <link rel="stylesheet" href="{asset("style.css")}">
 <script src="{asset("intro.js")}"></script><script src="{asset("live.js")}" defer></script><script src="{asset("motion.js")}" defer></script>{head}</head>
 <body{data}>{intro()}<div class="frame">{rail(active)}<div class="content">
-<header class="topbar"><a class="wordmark" href="/"><img src="{asset("img/hawkeye-logo.png")}" alt="HawkEye" width="160" height="41"><small>Feldbach · {nav_counts()["total"]} stations</small></a>
+<header class="topbar"><a class="wordmark" href="/"><img src="{asset("img/hawkeye-logo-clear.png")}" alt="HawkEye" width="160" height="41"><small>Feldbach · {nav_counts()["total"]} stations</small></a>
 {search}<div class="status">{live}</div></header>
 <main class="sheet">{chain_banner(chain)}{network_banner()}{body}</main>
 </div></div></body></html>""", headers={"Cache-Control": "no-cache"})

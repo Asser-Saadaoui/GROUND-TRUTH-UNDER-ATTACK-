@@ -1,11 +1,13 @@
 // Landing screen: HAWKEYE in dots over falling binary; the dots tilt with the pointer, and pressing the
-// name scatters them and opens the dashboard. Once per browser session, never with reduced motion, and
+// name scatters them and opens the dashboard. Once per browser session (or on demand with ?intro=1), and
 // never without JavaScript. Loaded without defer from <head>, so the gate below runs before the first paint.
 (() => {
   const root = document.documentElement;
-  let seen = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // ?intro=1 forces the landing screen: it ignores the once-per-session flag.
+  const force = new URLSearchParams(location.search).get("intro") === "1";
+  let seen = false;
   try { seen = seen || !!sessionStorage.getItem("hk-intro"); sessionStorage.setItem("hk-intro", "1"); } catch (e) { /* plays each time */ }
-  if (seen) return;
+  if (seen && !force) return;
   root.classList.add("intro-play", "intro-on");
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", play, { once: true });
   else play();

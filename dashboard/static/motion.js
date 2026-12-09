@@ -1,12 +1,12 @@
 // Motion for the Layer 4 dashboard. Progressive enhancement: every page reads the same without this file,
-// and nothing here changes data or behaviour. Honours prefers-reduced-motion.
+// and nothing here changes data or behaviour.
 //   - Reveal on scroll: cards below the fold fade and rise into place as they enter the viewport.
 //   - Rolling numbers: KPI and stat values roll digit by digit to their value (and from the old value to the
 //     new one when live.js swaps in fresh content).
 //   - Gliding highlight: segmented controls and chip groups get a pill that slides to the hovered option.
 //   - Map intro (/map): the dotted world zooms into Austria, then the pins drop onto Feldbach and Vienna.
 (() => {
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduce = false;   // animations always play, whatever the OS motion setting
   const root = document.documentElement;
   root.classList.add("motion");
   if (reduce) root.classList.add("still");

@@ -44,7 +44,7 @@
   let version = null;
   let network = null;                // bounds of the monitored grid, once loaded
   const AUSTRIA = [47.6, 13.3];
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const still = false;   // animations always play, whatever the OS motion setting
   // "Fly to the network" (intro card): from Austria down to the grid, the way the intro card zooms in.
   function fly() {
     if (!network) return;
