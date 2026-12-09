@@ -37,7 +37,7 @@ stations, Layer 1 receiver, the four layers on 12 h of real data, and the dashbo
 
 | | Tested with |
 |---|---|
-| OS | Linux. Layers 1–2 also have Windows instructions (`docs/windows-*.md`) |
+| OS | Linux. Layers 1–2 also have Windows instructions ([windows.md](windows.md)) |
 | Python | 3.14 |
 | CPU / RAM | 8-core laptop CPU (16 threads), 14 GB RAM. No GPU, no cloud service, no paid API |
 | Disk | 42 GB for the three years of 5-minute files, 4 GB for the station cache, models and replays |
@@ -122,17 +122,17 @@ The stages run in order and each is cached: it is skipped while its code, the da
 | Stage | What it does | Time |
 |---|---|---|
 | `reference` | learns from 2022 only: neighbours, kriging covariance, climatology, scales; network check reference | 2.5 min |
-| `training_set` | attacks 2022 with 17 families and builds the training rows | 10.5 min |
-| `models` | unsupervised scores, Isolation Forest, Extra Trees and HistGradientBoosting per variable | 8 min |
-| `calibration` | nominal score tails of the 2023 calibration blocks (pooled, per season, and a score bank for rolling calibration) | 6.5 min |
-| `validation` | replays the 2023 validation blocks with and without attacks | 11 min |
-| `select` | picks per variable the model, calibration, confirmation and alpha with the best F1 under the false-alarm budget | 7.5 min |
-| `validation_report` | validation tables per variable and family | 2.5 min |
-| `lofo` | retrains without each attack family in turn (are unseen families still caught?) | 37.5 min |
-| `evasion` | attacks sized to stay under each station's own alert threshold | 20 min |
+| `training_set` | attacks 2022 with 17 families and builds the training rows | 11.5 min |
+| `models` | unsupervised scores, Isolation Forest, Extra Trees and HistGradientBoosting per variable | 7.5 min |
+| `calibration` | nominal score tails of the 2023 calibration blocks (pooled, per season, and a score bank for rolling calibration) | 4 min |
+| `validation` | replays the 2023 validation blocks with and without attacks | 7 min |
+| `select` | picks per variable the model, calibration, confirmation and alpha with the best F1 under the false-alarm budget | 3 min |
+| `validation_report` | validation tables per variable and family | 1 min |
+| `lofo` | retrains without each attack family in turn (are unseen families still caught?) | 31 min |
+| `evasion` | attacks sized to stay under each station's own alert threshold | 11 min |
 | `freeze` | hashes the selection and every file it depends on into `reports/detection/frozen_manifest.json` | seconds |
-| `live` | checks that the 5-minute live scorer gives the batch result | 5.5 min |
-| `test` | 2024, once, with the frozen selection; refuses to run if a frozen file changed | 27.5 min |
+| `live` | checks that the 5-minute live scorer gives the batch result | 2.5 min |
+| `test` | 2024, once, with the frozen selection; refuses to run if a frozen file changed | 15.5 min |
 
 Then:
 
@@ -214,6 +214,10 @@ python -m scripts.demo_end_to_end                                    # 12 h of 2
 python -m dashboard.app --db local/demo-audit-log.sqlite3           # open http://127.0.0.1:8000
 ```
 
+The dashboard, HawkEye, opens on a landing screen once per browser session: press the name to enter
+(Escape skips it). `--pace 2` makes the demo write one interval every 2 seconds, so the dashboard can be
+watched while the attacks unfold; the Docker demo does this and restarts by itself ([docker.md](docker.md)).
+
 Every reading of the 155 stations is signed at its station and checked by the real verifier (Layer 1,
 public offline test keys), validated and aligned (Layer 2), scored by the frozen detector (Layer 3) and
 turned into a trust decision with a hash-chained audit log (Layer 4). Three attacks run meanwhile:
@@ -238,7 +242,9 @@ What to expect (`local/demo-audit-log.sqlite3`, 22,635 audit entries, chain and 
 
 The overview shows 153 of 155 stations trusted, the alert and failure counts, and the timeline; the
 station pages show raw against released values, the alert counts against their thresholds, and Layer 3's
-evidence for each alert.
+evidence for each alert. To release `grid_y113_x053`, start the dashboard with `CIS_RELEASE_TOKEN` set,
+run the demo with the same value, and use `/release` while it runs: Layer 4 applies the request at its
+next tick.
 
 Your own attack instead of these three (the file format of section 6.2):
 
@@ -379,4 +385,7 @@ downstream (`raw`, `imputed` from trusted neighbours, or `withheld`). See [layer
 | `no source file for ...` (demo) | The demo day is not in `data/raw/`; choose another `--day` |
 | `unknown station ...` | Station ids are `grid_yYYY_xXXX` and listed in `data/cache_bd/selection.parquet` |
 | `the attack must start after the 24-h warm-up ...` | `--start-hour` must be at least 24 and the attack must end inside the 14-day episode |
+| `Audit log not found` (dashboard) | The demo has not written its log yet, or a Docker cycle is restarting; the page reloads itself every 5 s |
+| `bind: address already in use` (Docker) | Port 8000 is taken: set `DASHBOARD_PORT` in `.env` |
+| A release request is logged as `analyst_release_ignored` | Layer 4 runs with another `CIS_RELEASE_TOKEN` than the dashboard (in Docker: set it in `.env`) |
 | `The attack changed nothing here` | E.g. rain scaling in a dry spell, or RH already at 100 %: choose another start, station or episode |

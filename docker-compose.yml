@@ -53,6 +53,8 @@ services:
     command: >-
       sh -c 'python -m scripts.demo_end_to_end --out /out/demo-audit-log.sqlite3 --pace ${DEMO_PACE:-2}
       && sleep ${DEMO_HOLD:-60}'
+    environment:
+      CIS_RELEASE_TOKEN: ${CIS_RELEASE_TOKEN:-}   # Layer 4 applies only releases signed with this token
     volumes: [data:/app/data, out:/out]
     depends_on: {init: {condition: service_completed_successfully}}
     restart: unless-stopped

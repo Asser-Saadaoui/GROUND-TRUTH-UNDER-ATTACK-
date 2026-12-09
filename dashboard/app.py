@@ -672,7 +672,7 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
     reader = AuditReader(db_path, anchor_key=anchor_key)
     release_token = release_token_or_new(release_token)
     limits = Thresholds.from_policy(policy)
-    app = FastAPI(title="Layer 4 dashboard", docs_url="/api/docs", redoc_url=None)
+    app = FastAPI(title="HawkEye: Layer 4 dashboard", docs_url="/api/docs", redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
     def nav_counts():

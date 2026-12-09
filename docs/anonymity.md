@@ -17,7 +17,9 @@ and submitting the anonymous repository.
 
 ## Status of this repository
 
-- Authored files contain no names, unit names or logos (checked by a full-text search before submission).
+- Authored files contain no names or unit names (checked by a full-text search before submission). The
+  only logo is the system's own, HawkEye (`dashboard/static/img/`, shown in the dashboard and the README);
+  remove it before submission if the organizers count a project logo as identifying.
 - The Git history of the development repository records author names and e-mail addresses, and the
   repository sits under a personal account. **Do not submit that repository as is.** Submit either a
   fresh repository with a single commit by a neutral author, or a source archive without `.git`:

@@ -62,6 +62,16 @@ largest size that still goes unnoticed ([layer3-detection.md § 10](layer3-detec
 | `rewrite_stored` | stored reading edited after verification | `bad_signature` (stage: storage) |
 | `unknown_sensor` | record from an unregistered station id | `unknown_sensor` |
 
+## Category D — attacks on the response and its records (Layer 4 must resist)
+
+| Attack | What it tries | What happens | Test |
+|---|---|---|---|
+| Release row written straight into the audit database | free a quarantined station without an analyst | no valid HMAC under `CIS_RELEASE_TOKEN`: logged `analyst_release_ignored`, station stays quarantined | `test_response.py` |
+| Cross-site release request | make an analyst's browser release a station | refused with 403 (Origin and Sec-Fetch-Site checked) | `test_dashboard.py` |
+| Audit entry edited | rewrite a past decision | SQLite triggers refuse it; forced, the chain breaks and every page shows a red banner | `test_response.py`, `test_dashboard.py` |
+| Newest audit entries deleted | erase the latest decisions | the chain alone stays valid; the HMAC head anchor reports `truncated` | `test_response.py`, `test_dashboard.py` |
+| Stations silenced | blind the neighbour comparison | neighbour features and disc scan use the stations still reporting | `test_detection.py` |
+
 B and C faults are caught deterministically by the Ed25519 signature, the per-station hash chain and
 sequence numbers: about 0.13 ms to verify a record on one laptop core (7,500 per second) and 104 bytes per record. `python -m scripts.demo_attacks`
 shows each status; `docker compose run --rm attack` (or `python -m scripts.live_attacks`) runs the topic

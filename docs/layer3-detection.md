@@ -231,7 +231,7 @@ alert).
 
 Which model serves each variable is decided on validation (section 7).
 
-## 7. Calibration, network check and decision (`calibration.py`, `network.py`, `decision.py`)
+## 7. Calibration, network check and decision (`calibration.py`, `network_check.py`, `decision.py`)
 
 **p-values.** Each model's score is turned into an empirical p-value `p = (1 + #{calibration ≥ s}) / (n + 1)`,
 per variable, from one of three tails:
@@ -454,14 +454,15 @@ them; no stage before `test` reads them.
 |---|---|
 | `common.py` | config, paths, `steps()`, seasons, hashing, logging |
 | `data.py` | episodes, splits, interval-start ownership |
-| `ops.py` | rolling windows, unchanged runs, ordinary-kriging LOO (plain and robust), robust scales |
+| `ops.py` | rolling windows, unchanged runs, ordinary-kriging LOO (plain and robust), robust scales, neighbour statistics and disc scan that tolerate missing stations |
 | `reference.py` | everything fitted on nominal 2022 data |
 | `features.py` | the 47 features, unsupervised components and family scores |
 | `attacks.py` | the 17 attack families and the evasion-sweep placement |
 | `models.py` | training-set sampling, model fitting, scoring |
 | `calibration.py` | empirical tails (pooled, seasonal, rolling), truncated tails, nominal score bank |
 | `decision.py` | direct / hybrid confirmation, union rule, network alarm |
-| `network.py` | network-wide bias check against GeoSphere Austria stations |
+| `network_check.py` | network-wide bias check against GeoSphere Austria stations |
 | `metrics.py` | point, false-episode and event metrics |
 | `stages.py` | the cached stages and the command line |
 | `live.py` | snapshot scorer, live-vs-batch check, Layer 4 hand-off |
+| `detector.py` | run time: Layer 2 output to the detector's arrays (`Snapshot`), the Layer 4 rows and alert explanations (`Detector`) |

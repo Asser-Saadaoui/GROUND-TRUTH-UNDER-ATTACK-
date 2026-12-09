@@ -72,7 +72,7 @@ reports/         every measured result the documentation quotes
 
 | Path | Purpose |
 |---|---|
-| `dashboard/` | Layer 4 analyst dashboard: `app.py` (FastAPI, server-rendered HTML, JSON API), `static/` (style, live updates, map script, bundled Leaflet) |
+| `dashboard/` | HawkEye, the Layer 4 analyst dashboard: `app.py` (FastAPI, server-rendered HTML, JSON API), `static/` (style, landing screen `intro.js`, live updates, motion, map script, bundled Leaflet, `img/` logo and icons) |
 | `adapters/` | `wegenernet.py` (5-minute BD loader and station cache), `wegenernet_stations.py` (the same files as signed Layer 1 records, with file, row and SHA-256 evidence), `feature_export.py` (writes FeatureWindows, compact CSV and lineage), `live_mqtt.py` and `mqtt_transport.py` (mutual-TLS MQTT), `reconnect.py` (bounded retries), `replay.py` (offline replay of recorded wire bytes through the real code), `dataset.py` (the `Measurement` every source produces) |
 | `attacks/` | `records.py`, `build_records.py`: record-level faults against Layer 1 (drop, tamper, reorder, replay, timestamp shift, stored rewrite, unknown sensor). `false_data.py`, `wire.py`, `security_demo.py`, `scenario.py`, `offline_state.py`: signed-stream experiments. The attacks the detector learns from are in `core/detection/attacks.py` |
 | `evaluation/` | `layer4_thresholds.py` (Layer 4 thresholds measured on the detector's replays); `crypto_benchmark.py`, `overhead.py`, `performance.py`, `transport_benchmark.py`, `local_broker.py` (cost and transport measurements); `metrics.py` |
@@ -145,7 +145,7 @@ Mosquitto; tests that need the data or the trained detector are skipped, with th
 
 ## `reports/`
 
-`detection/` is written by the detector's stages and `scripts/detector_*.py`; `layer4-thresholds.*`
+`detection/` is written by the detector's stages and `scripts/detector_reports.py`; `layer4-thresholds.*`
 by `python -m evaluation.layer4_thresholds`; `test-results.txt` is the last full test run;
 `layer1-2-*` are the Layer 1–2 measurements; `development-log/` holds the verification records
 written while Layers 1–2 were built. [reports/README.md](../reports/README.md) lists every file.
@@ -156,10 +156,10 @@ written while Layers 1–2 were built. [reports/README.md](../reports/README.md)
 |---|---|---|
 | `.venv/` | `python3 -m venv .venv` | Python environment |
 | `data/raw/WN_L2_BD_*` | you (download) | 5-minute BD NetCDF files, 2022–2024 |
-| `data/cache_bd/` | `adapters.wegenernet.extract()` | The 155-station cache (Parquet) and the station selection |
+| `data/cache_bd/` | `adapters.wegenernet.extract()` | The 155-station cache (one `.npz` per day), its manifest and the station selection (`selection.parquet`) |
 | `data/processed/detection/` | `python -m core.detection.stages` | Reference, models, calibration tails, score bank, replays, stage records |
 | `data/external/geosphere/` | `python -m scripts.fetch_geosphere` | GeoSphere TAWES 10-minute data for the network check |
 | `data/interim/` | `notebooks/01_raw_data_quality.ipynb` | Clean-pixel mask read by the EDA notebook |
 | `local/` | demo and helper scripts | Demo audit log, exports, logs |
 | `dist/demo-pack.tar.gz` | `python -m scripts.build_demo_pack` | Data pack for the Docker demo |
-| `.env` | you (copy of `.env.example`) | Docker demo settings: data pack URL and SHA-256, dashboard port, pace |
+| `.env` | you (copy of `.env.example`) | Docker demo settings: data pack URL and SHA-256, dashboard port, pace, hold, release token |

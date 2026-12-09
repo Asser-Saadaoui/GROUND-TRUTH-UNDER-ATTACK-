@@ -4,7 +4,7 @@ Every number in the documentation comes from a file here.
 
 | File | Content | Produced by |
 |---|---|---|
-| `detection/` | Layer 3: selection, frozen manifest, 2023 validation, leave-one-family-out, evasion, live scorer, 2024 test ([docs/layer3-detection.md](../docs/layer3-detection.md)) | `python -m core.detection.stages all`, `scripts/detector_*.py` |
+| `detection/` | Layer 3: selection, frozen manifest, 2023 validation, leave-one-family-out, evasion, live scorer, 2024 test ([docs/layer3-detection.md](../docs/layer3-detection.md)) | `python -m core.detection.stages all`, `scripts/detector_reports.py` |
 | `layer4-thresholds.csv`, `layer4-thresholds.json` | Layer 4: every candidate rule on 2023 validation, the chosen rule and its 2024 result ([docs/layer4-thresholds.md](../docs/layer4-thresholds.md)) | `python -m evaluation.layer4_thresholds` |
 | `test-results.txt` | Full test-suite log | `python -m pytest -q` |
 | `crypto-benchmark.json` | Ed25519 sign/verify throughput, bytes per record, tamper rejection (8-core laptop, one core used) | `python -m evaluation.crypto_benchmark --n 10000`, then copy `results/<run>/crypto.json` |

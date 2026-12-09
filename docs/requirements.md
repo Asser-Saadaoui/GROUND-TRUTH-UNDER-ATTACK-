@@ -34,9 +34,9 @@ that supports it.
 | --- | --- |
 | End-to-end functional prototype | `python -m scripts.demo_end_to_end` then the dashboard: real 2024 data of 155 stations through the four layers, with three attacks or your own ([jury-guide.md § 7](jury-guide.md)). With Docker only, `docker compose up -d` runs it live next to an MQTT broker, three signing stations and the Layer 1 receiver ([docker.md](docker.md)) |
 | Provenance / security control | Layer 1 record attacks (`python -m scripts.demo_attacks`); on the live broker, a topic hijack refused by the ACL and a record altered after signing rejected (`docker compose run --rm attack`), then operator recovery with `manage_recovery accept-loss`; key registry with rotation and revocation, mutual TLS, hash-chained audit log ([layer1-2-provenance-processing.md](layer1-2-provenance-processing.md), [threat-model.md](threat-model.md)) |
-| Processing & local detection | Layer 2 `StationEngine`, Layer 3 live scorer: 0.5 s per 5-minute tick for 465 streams on a laptop CPU, identical alerts to the batch run |
+| Processing & local detection | Layer 2 `StationEngine`, Layer 3 live scorer: 0.5 s per 5-minute tick for 465 streams on a laptop CPU, identical alerts to the batch run; neighbour features and disc scan keep working when stations go silent |
 | Held-out standard attack & evasion | Your attack as a CSV of values (`--replace-csv`); 17 families in the generator; leave-one-family-out and evasion results in [layer3-detection.md § 10](layer3-detection.md#10-results) |
-| Metrics, efficiency & accessibility | Precision, recall, F1, false episodes per stream-day, detection delay, latency, memory ([jury-guide.md, metrics](jury-guide.md#metrics)); dashboard in a browser; the whole demo runs with Docker only |
+| Metrics, efficiency & accessibility | Precision, recall, F1, false episodes per stream-day, detection delay, latency, memory ([jury-guide.md, metrics](jury-guide.md#metrics)); HawkEye dashboard in a browser, usable without JavaScript; the whole demo runs with Docker only and restarts by itself |
 | Documentation & reproducibility | One command per step; cached stages; frozen manifest checked before the test; one-command Docker demo with a SHA-256-checked data pack; 259 tests (241 pass without the data, 248 with it; the rest need a local MQTT broker); executed notebooks |
 
 ## Rules
@@ -45,7 +45,7 @@ that supports it.
 | --- | --- |
 | Exactly one track | Track 2 |
 | Team of at most 5 | Team matter |
-| Anonymous Phase 1 submission (no names, unit names, logos, identifying metadata) | Authored files checked; submit without the development Git history ([anonymity.md](anonymity.md)) |
+| Anonymous Phase 1 submission (no names, unit names, logos, identifying metadata) | Authored files checked; the only logo is the system's own (HawkEye); submit without the development Git history ([anonymity.md](anonymity.md)) |
 
 ## Known limitations
 

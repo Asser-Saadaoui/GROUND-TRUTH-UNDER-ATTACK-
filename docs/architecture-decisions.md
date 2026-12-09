@@ -1,8 +1,29 @@
-> **Historical development log.** Written while this layer was built; statements about work "pending" or "not yet" implemented describe that moment and are superseded. Current status: [README](../README.md) and [requirements.md](requirements.md).
-
 # Architecture decisions
 
-The decisions behind Layers 1 and 2, by topic.
+## Detection, response and the demo (current)
+
+| Decision | Reason and consequence |
+| --- | --- |
+| Chronological split: train on 2022, calibrate and select on 2023, test 2024 once | No number is tuned on the test year; the `freeze` manifest makes this checkable |
+| One supervised model per variable, trained on attacks injected into real data, on top of unsupervised scores | Learns the shapes of attacks; the unsupervised scores keep unseen families visible (leave-one-family-out costs 0.14 recall, 0.06 with them) |
+| Empirical p-values against nominal scores, one α per variable under a budget of 0.05 false episodes per stream-day | An alert means the same at every station; false alarms are budgeted before the test, not tuned after it |
+| Network check against independent GeoSphere Austria stations | A shift applied to every station is invisible to comparisons between neighbours |
+| Neighbour features and disc scan use the stations present | A silent station must not blind the spatial checks of the others; on complete data the values are unchanged |
+| Live scorer identical to batch scoring | The detector that was evaluated is the one deployed (same alerts on 255 compared snapshots) |
+| Layer 4 counts station alerts only; a network alarm withholds the variable without blaming a station | A network-wide shift is no station's fault, and quarantining all 155 would outlast the alarm by hours |
+| A provenance quarantine ends only by an analyst release signed with `CIS_RELEASE_TOKEN` | Write access to the database alone cannot release a station |
+| Hash-chained audit log plus an HMAC head anchor | The chain reveals rewritten entries; the anchor reveals deleted newest entries |
+| Dashboard server-rendered and read-only while browsing; every page works without JavaScript | Small attack surface; scripts only add live updates, the map and the landing screen |
+| Docker demo from a SHA-256-checked data pack, replay restarting by itself | Runs with Docker only; the pack is verified before use; the demo keeps going unattended |
+
+Details: [layer3-detection.md](layer3-detection.md), [layer4-response.md](layer4-response.md),
+[layer4-thresholds.md](layer4-thresholds.md), [docker.md](docker.md).
+
+## Layers 1 and 2 (development log)
+
+> Written while these layers were built; statements about work "pending" or "not yet" implemented
+> describe that moment and are superseded. Current status: [README](../README.md) and
+> [requirements.md](requirements.md).
 
 | Decision | Reason and consequence |
 | --- | --- |
@@ -35,7 +56,7 @@ families are in `attacks/false_data.py`.
 TLS, ACLs, secure key files, bounded CBOR and persistent provenance are
 implemented and tested.
 
-## Verification decisions (Layer 1)
+### Verification decisions (Layer 1)
 
 Keep the v1 wire and internal contracts unchanged. Use a separate receiver SQLite
 store with explicit key/stream enrollment, immutable replay history, atomic head
@@ -47,7 +68,7 @@ Provide a shared pipeline seam because every provenance status must reach L4. L2
 Consumers must deduplicate event IDs for at-least-once delivery. Detailed
 policy, limitations and recovery instructions are in `layer1-verification.md`.
 
-## Processing decisions (Layer 2)
+### Processing decisions (Layer 2)
 
 Keep SignedReading/VerifiedReading/FeatureWindow schemas unchanged. Use a pure,
 bounded ProcessingEngine with explicit UTC interval and availability cutoff.
@@ -62,7 +83,7 @@ optional verifier analytical callback omits null and rejected observations.
 WindowResult carries excluded evidence, selected reference lineage and immutable
 policy alongside the unchanged FeatureWindow.
 
-## Isolated replay and detector hand-off
+### Isolated replay and detector hand-off
 
 The production verifier and ProcessingEngine are reused for offline evaluation.
 An explicit historical arrival clock preserves freshness semantics without
@@ -80,7 +101,7 @@ Fresh experiment keys are random; reproducibility is defined over the saved
 recording, enrollment, policies and references. The shared
 SignedReading, VerifiedReading and FeatureWindow schemas have not changed.
 
-## Measurements and conservative recovery
+### Measurements and conservative recovery
 
 Transport retry wrappers preserve the production mTLS requirement and resend
 identical signed bytes. Receiver reconnects keep the original registry and

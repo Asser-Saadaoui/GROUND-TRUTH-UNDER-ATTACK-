@@ -151,15 +151,15 @@ states this. A two-minute run is limited evidence, not a multi-hour soak or proo
 of infinite uptime. The process always cleans up the broker it started and never
 stops a system Mosquitto service.
 
-## Detector metrics: ready for real predictions, evaluation pending
+## Generic detection metrics (`evaluation/metrics.py`)
 
 `evaluation/metrics.py` accepts evaluation-only `LabeledDecision` records and computes
 TP/TN/FP/FN, detection rate, false-positive rate, precision, F1 and accuracy.
 Undefined denominators return null. Duplicate IDs, nonboolean labels and missing
 score/label matches fail. `threshold_decisions` requires an explicit finite
 threshold and exact matching IDs. Choose thresholds on training/validation data,
-not the test set. Define the evaluation unit (reading/window/incident) with Layer 3.
+not the test set. Layer 3 uses its own point, episode and event metrics (`core/detection/metrics.py`).
 
 Metrics tests use small declared examples to check formulas; they are not challenge
 results. No detector predictions or labels are fabricated for a performance claim.
-Detector evaluation on real data was done later (see `core/docs/README.md`).
+The detector's evaluation on real data is in [layer3-detection.md § 10](layer3-detection.md#10-results).

@@ -1,8 +1,10 @@
 <div align="center">
 
-# Ground Truth Under Attack
+<img src="dashboard/static/img/hawkeye-logo.png" alt="HawkEye" width="360">
 
-**Detecting false-data injection in in-situ weather sensing**
+# HawkEye
+
+**Ground truth under attack: detecting false-data injection in in-situ weather sensing**
 
 Track 2 · Earth-observation chain, in-situ segment
 
@@ -149,15 +151,22 @@ log. The thresholds were measured on 2023 and checked once on 2024:
   <img src="docs/figures/layer4-response.png" alt="Share of attacked stations marked suspicious and quarantined during the attack, by family, with the median time to quarantine." width="80%">
 </p>
 
-The analyst dashboard shows the network state, a live map, every decision with its explanation, and
-the audit trail (`python -m dashboard.app`, see [Quick start](#quick-start)).
+The analyst dashboard, **HawkEye**, shows the network state, a live map, every decision with its
+explanation, and the audit trail; an analyst releases a station quarantined for a provenance failure
+from it (`python -m dashboard.app`, see [Quick start](#quick-start)).
 
 ## Quick start
 
-**Live demo with Docker only:** `docker compose up -d`, then open http://127.0.0.1:8000. Broker,
-signing stations, Layer 1 receiver, the 155-station replay and the dashboard start together, and the
-dashboard follows the attacks as they happen; see
-[docs/docker.md](docs/docker.md).
+**Live demo with Docker only:**
+
+```bash
+cp .env.example .env          # set DEMO_PACK_SHA256 (and DEMO_PACK_URL, or put the pack in dist/)
+docker compose up -d          # then open http://127.0.0.1:8000
+```
+
+Broker, signing stations, Layer 1 receiver, the 155-station replay and the dashboard start together. The
+dashboard follows the attacks as they happen, and the replay starts again after each run, so the demo
+keeps going until `docker compose down`. Settings and live attacks: [docs/docker.md](docs/docker.md).
 
 Requirements for the native setup: Python 3.14. The full walkthrough, with every output explained, is the
 **[jury guide](docs/jury-guide.md)**.
@@ -213,13 +222,18 @@ python -m scripts.make_readme_figures                               # -> docs/fi
 | `config/` | Data, detector and station settings |
 | `docs/` | Guides and design documents; [project-structure.md](docs/project-structure.md) describes every folder |
 | `reports/` | Every measured result; [reports/README.md](reports/README.md) lists them |
+| `Dockerfile`, `docker-compose.yml` | The live demo in one command ([docs/docker.md](docs/docker.md)) |
 
 ## Documentation
 
 | Topic | Document |
 |---|---|
 | Running and checking the project | [Jury guide](docs/jury-guide.md) |
+| Live demo with Docker | [Docker demo](docs/docker.md) |
+| Every folder and file | [Project structure](docs/project-structure.md) |
+| Data passed between layers | [Contracts](docs/contracts.md) |
 | What we defend against | [Threat model](docs/threat-model.md), [attack catalogue](docs/attack-catalogue.md) |
 | Design choices | [Architecture decisions](docs/architecture-decisions.md), [requirement status](docs/requirements.md) |
 | Security testing and performance | [Security testing](docs/layer1-2-security-testing.md), [performance and reliability](docs/layer1-2-performance-reliability.md) |
 | Windows | [Windows notes](docs/windows.md) |
+| Anonymous submission | [Anonymity](docs/anonymity.md) |

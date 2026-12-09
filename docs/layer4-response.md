@@ -3,7 +3,7 @@
 Layer 4 decides, for every station at every 5-minute tick, whether the sensor is **trusted**,
 **suspicious** or **quarantined**, which actions to take (flag, quarantine, impute, notify) and which
 value downstream consumers may receive. Every decision is written to a hash-chained audit log, and an
-analyst dashboard (FastAPI, plain HTML/CSS) reads that log.
+analyst dashboard, **HawkEye** (FastAPI, plain HTML/CSS), reads that log.
 
 | File | Role |
 |---|---|
@@ -109,9 +109,18 @@ saved with the snapshot.
 
 ## Dashboard
 
-FastAPI with server-rendered HTML/CSS and inline SVG charts. Every page works without JavaScript;
-`static/live.js` only updates the page in place when the log changes (Live/Paused toggle), and
-`static/map.js` draws the interactive map with a bundled copy of Leaflet.
+HawkEye is FastAPI with server-rendered HTML/CSS and inline SVG charts. Every page works without
+JavaScript; the scripts only add to it:
+
+- `static/intro.js`: the landing screen, once per browser session. HAWKEYE is drawn in dots over falling
+  binary; pressing it scatters the dots and opens the dashboard (Escape skips it). Never shown with
+  reduced motion or without JavaScript.
+- `static/live.js`: updates the page in place when the log changes (Live/Paused toggle).
+- `static/map.js`: the interactive map, with a bundled copy of Leaflet.
+- `static/motion.js`: scroll reveals, rolling numbers and the map's zoom from the world to Feldbach.
+
+The logo is `static/img/hawkeye-logo.png`; the beacon mark `static/img/hawkeye-mark.svg` is the rail icon
+and the browser-tab icon.
 
 ```bash
 pip install -r requirements-dashboard.txt
@@ -129,7 +138,7 @@ reloads every 5 s.
 | `/` Overview | Trusted share of the network, alerts and Layer 1 failures over the last 24 h, network trend (held sensors, alerts, mean trust), evidence funnel, watchlist and latest events |
 | `/sensors` | Every station's state, trust, alert counts against their thresholds, filters and search, and a grid of the 155 stations |
 | `/sensors/{id}` | Why the station is in its state (counts against thresholds, evidence per variable); raw signed vs released values with Layer 3 alerts and Layer 1 failures marked; trust state over time; Layer 3 evidence for each alert (p-value, strongest evidence family: temporal, spatial or physics; strongest features); decisions with explanations |
-| `/map` | The stations as 1.5 km blocks coloured by state on an OpenStreetMap background |
+| `/map` | The stations as 1.5 km blocks coloured by state on an OpenStreetMap background, with the real WegenerNet weather stations as an optional layer |
 | `/provenance` | Layer 1 rejections (bad signature, replay, malformed, ...) |
 | `/suspicious` | Layer 3 alerts on validly signed readings |
 | `/release` | Release form for stations in provenance quarantine, and the release history |
@@ -139,7 +148,17 @@ A red banner appears on every page if the audit chain no longer verifies or the 
 truncation, and while a network-check alarm is open (the variable is withheld at every station).
 
 The map background is loaded by the browser from OpenStreetMap. `CIS_MAP_TILES=off` removes it, so the
-browser makes no request outside this server; `CIS_MAP_TILES` can also name another tile server.
+browser makes no request outside this server.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `--db` or `CIS_AUDIT_DB` | `local/demo-audit-log.sqlite3` | The audit log to read |
+| `--host`, `--port` | `127.0.0.1`, `8000` | Where the dashboard listens |
+| `CIS_RELEASE_TOKEN` | random, printed at start | Signs release requests; Layer 4 must have the same value |
+| `CIS_AUDIT_ANCHOR_KEY` | none | HMAC key of the head anchor (see Audit log) |
+| `CIS_MAP_TILES` | OpenStreetMap | Basemap tile URL template; `off` disables it |
+| `CIS_MAP_NETWORK` | `config/stations.csv` | The monitored stations drawn before their first decision |
+| `CIS_STATIONS_GEOJSON` | `data/raw/wegenernet/stations.geojson` | The weather-station layer (optional) |
 
 **JSON API**, for the analyst tools and downstream consumers the architecture mentions:
 
@@ -150,6 +169,7 @@ browser makes no request outside this server; `CIS_MAP_TILES` can also name anot
 | `GET /api/released?after=` | Released values only (raw from trusted sensors, or imputed); poll with the last `seq` |
 | `GET /api/chain` | `{ok, chain_ok, entries, first_bad_seq, anchor}` |
 | `GET /api/map` | The stations as GeoJSON with their latest state |
+| `GET /api/stations` | The real WegenerNet weather stations as GeoJSON (active or retired), when `stations.geojson` is available |
 | `GET /api/state-version` | A token that changes when the log changes (used by `live.js`) |
 | `GET /api/docs` | Interactive API documentation |
 
@@ -163,7 +183,8 @@ history) or logs why it ignored them.
 **Security.** Browsing only reads the database (read-only SQLite connection); the release form is the
 only write. Every value is HTML-escaped. There is no user login: the server binds to 127.0.0.1 by
 default. Releases need `CIS_RELEASE_TOKEN` (else a random token printed at start; Layer 4 must run with the same value), and cross-origin
-requests are refused. Put the dashboard behind an authenticating proxy (with HTTPS) before exposing it on a network.
+requests are refused. In the Docker demo, set `CIS_RELEASE_TOKEN` in `.env`: the dashboard and the replay,
+which runs Layer 4, both read it. Put the dashboard behind an authenticating proxy (with HTTPS) before exposing it on a network.
 
 ## Demo data
 
