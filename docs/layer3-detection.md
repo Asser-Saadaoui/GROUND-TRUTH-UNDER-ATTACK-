@@ -1,4 +1,4 @@
- add# Layer 3: detection
+# Layer 3: detection
 
 The detector decides, every 5 minutes, whether the temperature, humidity and rain readings of the 155
 WegenerNet stations have been manipulated, including readings that carry a valid signature. It
