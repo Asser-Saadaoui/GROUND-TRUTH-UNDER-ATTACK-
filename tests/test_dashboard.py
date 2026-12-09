@@ -333,3 +333,24 @@ def test_static_assets_are_versioned_so_browsers_refetch_them(demo_db):
     assert any(u.startswith("/static/style.css?v=") for u in urls) and any(u.startswith("/static/live.js?v=") for u in urls)
     assert all("?v=" in u for u in urls) and all(client.get(u).status_code == 200 for u in urls)
     assert all("?v=" in u for u in re.findall(r'(?:href|src)="(/static/[^"]+)"', client.get("/map").text))
+
+
+def test_chain_status_stays_ok_while_a_writer_appends(tmp_path, monkeypatch):
+    import dashboard.app as app_module
+    from dashboard.app import AuditReader
+    db = tmp_path / "log.sqlite3"
+    with AuditLog(db) as log:
+        log.append("2024-03-05T00:00:00+00:00", "demo_notice", {"n": 0})
+    real = app_module.read_anchor
+
+    def writer_appends_then_read(path):
+        with AuditLog(db) as log:
+            log.append("2024-03-05T00:05:00+00:00", "demo_notice", {"n": 1})
+        return real(path)
+    monkeypatch.setattr(app_module, "read_anchor", writer_appends_then_read)
+    assert AuditReader(db).chain().anchor == "ok"
+
+
+def test_missing_log_page_reloads_itself(tmp_path):
+    page = TestClient(create_app(tmp_path / "not-yet.sqlite3")).get("/")
+    assert '<meta http-equiv="refresh" content="5">' in page.text

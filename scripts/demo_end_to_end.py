@@ -2,6 +2,7 @@
 
     python -m scripts.demo_end_to_end [--day 2024-03-05] [--hours 12] [--out local/demo-audit-log.sqlite3]
     python -m scripts.demo_end_to_end --replace-csv my_attack.csv     # your own attack instead of the three below
+    python -m scripts.demo_end_to_end --pace 3        # at most one interval every 3 s, to watch it on the dashboard
     python -m dashboard.app --db local/demo-audit-log.sqlite3
 
 Needs the 5-minute data in data/ and the detector's frozen model (``python -m core.detection.stages all``).
@@ -33,6 +34,7 @@ from __future__ import annotations
 import argparse
 import json
 import tempfile
+import time
 from datetime import timedelta
 from pathlib import Path
 
@@ -59,7 +61,7 @@ def jury_values(path, quantities):
     return df, out
 
 
-def build(out, day=None, hours=None, replace=None):
+def build(out, day=None, hours=None, replace=None, pace=0.0):
     from adapters.wegenernet import load_range
     from adapters.wegenernet_stations import StationSource, nearest
     from attacks.scenario import DatasetExperiment
@@ -84,7 +86,8 @@ def build(out, day=None, hours=None, replace=None):
         raise ValueError("hours must be in (0, 72]")
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    for stale in (out, anchor_path(out)):            # a stale head anchor would flag the new log as rewritten
+    # a stale head anchor or WAL file would taint the new log
+    for stale in (out, anchor_path(out), out.with_name(out.name + "-wal"), out.with_name(out.name + "-shm")):
         stale.unlink(missing_ok=True)
 
     source = StationSource(day, day + np.timedelta64(int(np.ceil(ticks / 288)), "D"))
@@ -117,6 +120,7 @@ def build(out, day=None, hours=None, replace=None):
             for k, (end, samples, evidence) in enumerate(source.snapshots()):
                 if k >= ticks:
                     break
+                tick_started = time.monotonic()
                 if first is None and not builtin:
                     first = end
                     stations_hit = sorted(set(df.site_id))
@@ -187,6 +191,7 @@ def build(out, day=None, hours=None, replace=None):
                                                         f" ({d.cause or 'recovered'})")
                 if k % 24 == 23:
                     print(f"{end:%H:%M} UTC: {k + 1}/{ticks} intervals", flush=True)
+                time.sleep(max(0.0, pace - (time.monotonic() - tick_started)))
         finally:
             session.close()
         ok, count, _ = log.verify()
@@ -204,8 +209,9 @@ def main(argv=None):
     parser.add_argument("--hours", type=float, default=None, help="default 12, at most 72")
     parser.add_argument("--out", default="local/demo-audit-log.sqlite3")
     parser.add_argument("--replace-csv", type=Path, help="your own attack: time, site_id, variable, value")
+    parser.add_argument("--pace", type=float, default=0.0, help="minimum seconds per 5-minute interval (live viewing)")
     a = parser.parse_args(argv)
-    build(a.out, a.day, a.hours, a.replace_csv)
+    build(a.out, a.day, a.hours, a.replace_csv, a.pace)
 
 
 if __name__ == "__main__":

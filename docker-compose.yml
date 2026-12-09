@@ -48,22 +48,21 @@ services:
     depends_on: {receiver: {condition: service_healthy}}
     restart: unless-stopped
 
-  replay:                    # Layers 1-4 over 12 h of the 155 stations with three attacks -> audit log
+  replay:                    # Layers 1-4 on 12 h of the 155 stations with three attacks, written live to the audit log
     <<: *app
     command: >-
-      sh -c 'test -f /out/final/demo-audit-log.sqlite3 || (rm -rf /out/build
-      && python -m scripts.demo_end_to_end --out /out/build/demo-audit-log.sqlite3 && mv /out/build /out/final)'
+      python -m scripts.demo_end_to_end --out /out/demo-audit-log.sqlite3 --pace ${DEMO_PACE:-2}
     volumes: [data:/app/data, out:/out]
     depends_on: {init: {condition: service_completed_successfully}}
 
-  dashboard:                 # Layer 4 analyst dashboard
+  dashboard:                 # Layer 4 analyst dashboard, follows the replay as it runs
     <<: *app
-    command: python -m dashboard.app --db /out/final/demo-audit-log.sqlite3 --host 0.0.0.0
+    command: python -m dashboard.app --db /out/demo-audit-log.sqlite3 --host 0.0.0.0
     environment:
       CIS_RELEASE_TOKEN: ${CIS_RELEASE_TOKEN:-}
     volumes: [out:/out]
     ports: ["127.0.0.1:${DASHBOARD_PORT:-8000}:8000"]
-    depends_on: {replay: {condition: service_completed_successfully}}
+    depends_on: {init: {condition: service_completed_successfully}}
     restart: unless-stopped
 
   attack:                    # docker compose run --rm attack   (topic hijack + tampered record)

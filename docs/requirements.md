@@ -21,9 +21,9 @@ that supports it.
 | Use authentic public data | Done | WegenerNet Level 2 v8.0 (doi:10.25364/WEGC/WPS8.0-2025.1), 155 virtual stations (one 100 m pixel every 1.5 km) sampled from the 5-minute grids; GeoSphere Austria Data Hub `klima-v2-10min`; both CC BY 4.0 |
 | Apply the common standard scenario | Done | One chronological protocol: train 2022, calibrate and select on 2023, test 2024 once with the frozen rule. Any further attack can be scored with the same frozen detector: `scripts/try_detector.py --replace-csv` and, through all four layers, `scripts/demo_end_to_end.py --replace-csv` ([jury-guide.md § 6–7](jury-guide.md)) |
 | Detect or prevent the attack | Done | Layer 1 prevents tampering in transit and in storage; Layer 3 detects correctly signed false data; Layer 4 withholds or imputes the values of suspicious stations |
-| Report detection quality | Done | 2024 test, run once: 85 % of 437 attacks found while they run, median delay 5 min; point F1 0.513 (precision 0.763, recall 0.386); per variable, family, size and delay in [layer3-detection.md § 10](layer3-detection.md#10-results) |
-| Report false alarms | Done | 0.034 false episodes per station-variable-day on 2024 without attacks (budget 0.05; RH 0.066, over budget); Layer 4: 0.05 false quarantines and 0.63 false "suspicious" per station-month ([layer4-thresholds.md](layer4-thresholds.md)) |
-| Report latency | Done | Layer 3 scores one 5-minute tick of all 155 stations in 1.1 s (95th percentile 1.24 s); detection delay median 5 min; Layer 4 quarantine median 92 min after the attack starts |
+| Report detection quality | Done | 2024 test, run once: 86 % of 437 attacks found while they run, median delay 5 min; point F1 0.513 (precision 0.760, recall 0.387); per variable, family, size and delay in [layer3-detection.md § 10](layer3-detection.md#10-results) |
+| Report false alarms | Done | 0.033 false episodes per station-variable-day on 2024 without attacks (budget 0.05; RH 0.064, over budget); Layer 4: 0.07 false quarantines and 0.67 false "suspicious" per station-month ([layer4-thresholds.md](layer4-thresholds.md)) |
+| Report latency | Done | Layer 3 scores one 5-minute tick of all 155 stations in 1.1 s (95th percentile 1.24 s); detection delay median 5 min; Layer 4 quarantine median 90 min after the attack starts |
 | Report memory | Done | Live scorer 1.3 GB peak resident; models 109 MB on disk; full test stage 3.3 GB ([live_memory.json](../reports/detection/live_memory.json)) |
 | Report security overhead | Done | 104 bytes per signed record, about 7,500 verifications/s and 23,000 signatures/s on one laptop core (0.13 ms to verify one record; one 5-minute tick of 465 readings takes about 62 ms) ([crypto-benchmark.json](../reports/crypto-benchmark.json)); Layer 1–2 cost in [layer1-2-benchmark.json](../reports/layer1-2-benchmark.json) |
 | No purchase; local laptop execution | Done | CPU only, no GPU, cloud service or paid API; software trust anchor |
@@ -37,7 +37,7 @@ that supports it.
 | Processing & local detection | Layer 2 `StationEngine`, Layer 3 live scorer: 1.1 s per 5-minute tick for 465 streams on a laptop CPU, identical alerts to the batch run |
 | Held-out standard attack & evasion | Your attack as a CSV of values (`--replace-csv`); 17 families in the generator; leave-one-family-out and evasion results in [layer3-detection.md § 10](layer3-detection.md#10-results) |
 | Metrics, efficiency & accessibility | Precision, recall, F1, false episodes per stream-day, detection delay, latency, memory ([jury-guide.md, metrics](jury-guide.md#metrics)); dashboard in a browser |
-| Documentation & reproducibility | One command per step; cached stages; frozen manifest checked before the test; 542 tests (520 pass without the data, 527 with it; the rest need a local MQTT broker); executed notebooks |
+| Documentation & reproducibility | One command per step; cached stages; frozen manifest checked before the test; 560 tests (538 pass without the data, 545 with it; the rest need a local MQTT broker); executed notebooks |
 
 ## Rules
 
@@ -49,8 +49,8 @@ that supports it.
 
 ## Known limitations
 
-- **RH false alarms over budget in 2024.** 0.066 false episodes per stream-day against a budget of 0.05
-  (0.051 on 2023 validation). The network check adds 0.024 of it.
+- **RH false alarms over budget in 2024.** 0.064 false episodes per stream-day against a budget of 0.05
+  (0.055 on 2023 validation). The network check adds 0.024 of it.
 - **Small and network-wide attacks.** Offsets of ±0.75 °C or % on one station, rain changes in light rain,
   the first hours of slow drifts, and network-wide biases of 1 °C or less are mostly missed.
 - **Synthetic attacks.** All Layer 3 attacks are injected into real data by `core/detection/attacks.py`. Real

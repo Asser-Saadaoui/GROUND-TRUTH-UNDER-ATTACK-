@@ -17,23 +17,23 @@ changed values alerted; delay = median minutes from the attack start to the firs
 
 | Family | Variable | What changes | Evidence that catches it | Downstream harm | Events | Event recall | Point recall | Delay (min) |
 |---|---|---|---|---|---:|---:|---:|---:|
-| `offset` | T or RH | + a for the duration | kriging residual against neighbours, step at onset | biased ground truth for satellite land-surface temperature and humidity products | 24 | 0.83 | 0.83 | 0 |
-| `drift` | T or RH | ramps linearly to + a | kriging residual as the ramp grows, climatology | slow bias that calibration against the station absorbs | 26 | 0.92 | 0.60 | 275 |
+| `offset` | T or RH | + a for the duration | kriging residual against neighbours, step at onset | biased ground truth for satellite land-surface temperature and humidity products | 24 | 0.83 | 0.86 | 0 |
+| `drift` | T or RH | ramps linearly to + a | kriging residual as the ramp grows, climatology | slow bias that calibration against the station absorbs | 26 | 0.96 | 0.60 | 260 |
 | `spike` | T or RH | + a for 1–3 steps | step change and AR residual (temporal) | false extremes, spurious alerts downstream | 25 | 0.76 | 0.77 | 0 |
-| `noise` | T or RH | + N(0, a²) | short-term variability against the station's own norm | noisier ground truth, wider validation errors | 26 | 0.96 | 0.94 | 5 |
-| `flatline` | T or RH | mean of the previous 30 min, part of the variation kept | variance and unchanged-run statistics, neighbours keep moving | hides real events (fronts, storms) | 26 | 0.69 | 0.48 | 57.5 |
+| `noise` | T or RH | + N(0, a²) | short-term variability against the station's own norm | noisier ground truth, wider validation errors | 26 | 0.96 | 0.95 | 5 |
+| `flatline` | T or RH | mean of the previous 30 min, part of the variation kept | variance and unchanged-run statistics, neighbours keep moving | hides real events (fronts, storms) | 26 | 0.69 | 0.50 | 60 |
 | `stuck` | T or RH | frozen at the last value | unchanged run longer than the station's nominal p99.9 | hides real events | 24 | 1.00 | 0.97 | 20 |
 | `multi_offset` | T or RH | + a on every station of a 1.5 / 3 / 6 km disc | disc scan and the stations outside the disc | a regional bias that neighbour checks alone accept | 26 | 0.96 | 0.70 | 0 |
-| `gain` | T or RH | station mean + g × (x − mean) | daily amplitude against neighbours | exaggerated or damped daily cycle | 26 | 0.96 | 0.77 | 0 |
-| `intermittent_offset` | T or RH | + a in on/off blocks of 2–6 h | steps at each switch, kriging residual | intermittent bias, hard to reproduce | 26 | 0.88 | 0.69 | 0 |
-| `realistic_replace` | T or RH | the station's own values of 1–7 days earlier | disagreement with today's neighbours | plausible but wrong weather | 26 | 0.88 | 0.66 | 40 |
-| `cycle_shaped` | T or RH | + a, stronger at the daily maximum | kriging residual, climatology | distorted daily cycle | 26 | 0.88 | 0.83 | 0 |
-| `network_bias` | T or RH | + a on all 155 stations | network check against 5 GeoSphere Austria stations | the whole network biased; internal references move with it | 26 | 0.69 | 0.33 | 22.5 |
+| `gain` | T or RH | station mean + g × (x − mean) | daily amplitude against neighbours | exaggerated or damped daily cycle | 26 | 1.00 | 0.81 | 0 |
+| `intermittent_offset` | T or RH | + a in on/off blocks of 2–6 h | steps at each switch, kriging residual | intermittent bias, hard to reproduce | 26 | 0.88 | 0.73 | 0 |
+| `realistic_replace` | T or RH | the station's own values of 1–7 days earlier | disagreement with today's neighbours | plausible but wrong weather | 26 | 0.88 | 0.67 | 40 |
+| `cycle_shaped` | T or RH | + a, stronger at the daily maximum | kriging residual, climatology | distorted daily cycle | 26 | 0.88 | 0.85 | 0 |
+| `network_bias` | T or RH | + a on all 155 stations | network check against 5 GeoSphere Austria stations | the whole network biased; internal references move with it | 26 | 0.73 | 0.33 | 35 |
 | `rain_scale` | rain | × 0.5 / 2 / 4 during real rain | rain at neighbours, the disc scan | wrong rain totals, false or missed flood signals | 26 | 0.65 | 0.44 | 15 |
 | `rain_suppress` | rain | × 0 / 0.1 / 0.25 during real rain | neighbours wet, station dry | missed rain events | 26 | 0.54 | 0.60 | 12.5 |
 | `rain_inject` | rain | + 1 / 2 / 4 mm/h on a dry station | neighbours dry, RH not saturated | false rain events | 26 | 1.00 | 0.99 | 5 |
 | `invalid_range` | RH | + 110 % (impossible) | physical range | impossible values reach the archive | 26 | 1.00 | 1.00 | 0 |
-| `multivariate` | T and RH | T + a and RH moved consistently (−0.92 %/°C) | kriging residuals of both variables; the T–RH relation itself is kept | a consistent false weather state | 26 | 0.85 | 0.57 | 0 |
+| `multivariate` | T and RH | T + a and RH moved consistently (−0.92 %/°C) | kriging residuals of both variables; the T–RH relation itself is kept | a consistent false weather state | 26 | 0.85 | 0.58 | 0 |
 
 The network check (`core/detection/network_check.py`) is the only reference an attacker inside the WegenerNet feed
 cannot move: five GeoSphere Austria stations of another operator. It exists for `network_bias`, which

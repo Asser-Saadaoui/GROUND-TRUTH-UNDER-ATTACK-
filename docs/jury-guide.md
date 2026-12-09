@@ -61,9 +61,9 @@ python -m pip install -e . --no-deps           # lets the notebooks import the p
 python -m pytest -q tests
 ```
 
-Expected without the data: **520 passed, 22 skipped** (about 2 minutes). Each skipped test says why: 15 need a local
+Expected without the data: **538 passed, 22 skipped** (about 2 minutes). Each skipped test says why: 15 need a local
 Mosquitto broker (`--run-broker`), the others need the data or a trained detector (section 4 and 5). Once
-both exist the same command gives **527 passed, 15 skipped** (`reports/test-results.txt`). Among the tests:
+both exist the same command gives **545 passed, 15 skipped** (`reports/test-results.txt`). Among the tests:
 
 - `tests/test_detection.py`: no feature uses a future value (changing a later value never changes an
   earlier feature), and the live scorer gives the batch result exactly;
@@ -295,13 +295,13 @@ The frozen rule (`reports/detection/selection.json`):
 | Variable | Model | Calibration | Confirmation | α | Network check threshold | Validation 2023: F1 (precision / recall) | False episodes per stream-day |
 |---|---|---|---|---:|---:|---|---:|
 | T | Extra Trees | seasonal | direct | 3·10⁻⁴ | 5.5 | 0.363 (0.787 / 0.236) | 0.050 |
-| RH | HistGradientBoosting | rolling | direct | 3·10⁻⁴ | 5.0 | 0.637 (0.791 / 0.533) | 0.051 |
+| RH | HistGradientBoosting | rolling | hybrid | 10⁻³ | 5.0 | 0.638 (0.775 / 0.543) | 0.055 |
 | Precip | HistGradientBoosting | seasonal | hybrid | 10⁻⁵ | none | 0.942 (0.963 / 0.923) | 0.002 |
 
 Calibration: the nominal scores the p-value is computed against (seasonal = the 2023 calibration blocks of
 the same season; rolling = the nominal scores of the 28 days before, recalibrated every two weeks). Confirmation: direct = alert when
 p ≤ α; hybrid = at once when p ≤ α/10, otherwise when p ≤ α at this step and at a recent one. The RH
-false-episode rate, 0.051, is just above the 0.05 budget: the station detector stays at 0.039, and the
+false-episode rate, 0.055, is just above the 0.05 budget: the station detector stays at 0.042, and the
 network check adds 0.012 on the validation blocks (its threshold was set on all of 2023, where it gives
 0.006 false alarms per day). Details: [layer3-detection.md](layer3-detection.md).
 
@@ -354,8 +354,8 @@ downstream (`raw`, `imputed` from trusted neighbours, or `withheld`). See [layer
 
 ## Limitations
 
-- **RH false alarms** are above budget on 2024: 0.066 false episodes per station-variable-day against
-  0.05 (T 0.034, rain 0.001). A third of it comes from the network check.
+- **RH false alarms** are above budget on 2024: 0.064 false episodes per station-variable-day against
+  0.05 (T 0.034, rain 0.001). More than a third of it comes from the network check.
 - **Small attacks pass:** single-station offsets below about 0.5 °C or 4 % RH, spikes below 1 °C, rain
   changes in light rain, and network-wide shifts of 1 °C or less ([layer3-detection.md § 10.6](layer3-detection.md)).
 - **Slow attacks are found late:** drift, flatline and replayed data need 1–5 hours (median).

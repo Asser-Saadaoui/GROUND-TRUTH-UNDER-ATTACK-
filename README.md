@@ -7,7 +7,7 @@
 Track 2 · Earth-observation chain, in-situ segment
 
 ![Python 3.14](https://img.shields.io/badge/python-3.14-257de0)
-![Tests](https://img.shields.io/badge/tests-527%20passed-00b894)
+![Tests](https://img.shields.io/badge/tests-545%20passed-00b894)
 ![Data](https://img.shields.io/badge/data-WegenerNet%20%2B%20GeoSphere%20(CC%20BY%204.0)-666666)
 
 </div>
@@ -46,15 +46,15 @@ during development.
 
 <table>
 <tr>
-<td align="center" width="25%"><h2>85 %</h2>of unseen attacks caught</td>
+<td align="center" width="25%"><h2>86 %</h2>of unseen attacks caught</td>
 <td align="center" width="25%"><h2>5 min</h2>median time to first alert</td>
 <td align="center" width="25%"><h2>100 %</h2>of forged, replayed or deleted records detected</td>
-<td align="center" width="25%"><h2>2.4×</h2>the F1 of standard detection</td>
+<td align="center" width="25%"><h2>3.1×</h2>the F1 of standard detection</td>
 </tr>
 <tr>
 <td align="center"><h2>0.92</h2>F1 on rain, 97 % precision</td>
 <td align="center"><h2>8 / 17</h2>attack families alerted at onset</td>
-<td align="center"><h2>63 %</h2>of attacked stations quarantined automatically</td>
+<td align="center"><h2>64 %</h2>of attacked stations quarantined automatically</td>
 <td align="center"><h2>1.1 s</h2>to score all 155 stations every 5 minutes</td>
 </tr>
 </table>
@@ -65,24 +65,24 @@ seeds never used during development. No number below was tuned on the test year.
 
 | 2024 test | Result |
 |---|---|
-| Attacks with at least one alert while they run | **85 %** (standard anomaly detection: 32 %) |
+| Attacks with at least one alert while they run | **86 %** (standard anomaly detection: 30 %) |
 | Median delay from attack start to first alert | **5 min**: one reporting interval |
-| Families caught in every case | stuck sensor, out-of-range values, injected rain (**100 %**) |
+| Families caught in every case | stuck sensor, out-of-range values, injected rain, gain (**100 %**) |
 | Precision of the alerts, all families | **76 %**, and **97 %** on rain |
-| Point F1, all families | **0.51**: 2.4× standard statistical thresholds, 47× standard anomaly detection (Isolation Forest) |
-| False alarm episodes per station-variable-day | **0.034**, under the 0.05 budget |
+| Point F1, all families | **0.51**: 3.1× standard statistical thresholds, 53× standard anomaly detection (Isolation Forest) |
+| False alarm episodes per station-variable-day | **0.033**, under the 0.05 budget |
 | Network-wide bias, checked against independent GeoSphere stations | **33 %** of the attacked points found |
-| Attacked stations quarantined by Layer 4 while the attack runs | **63 %**, median 92 min, only 0.05 false quarantines per station-month |
+| Attacked stations quarantined by Layer 4 while the attack runs | **64 %**, median 90 min, only 0.07 false quarantines per station-month |
 | Layer 1: forged, replayed, reordered, deleted or unknown records | **all detected**, at 104 bytes per signed record |
 | Live detector on a laptop CPU | **1.1 s** per 5-minute tick for all stations, **1.3 GB** peak memory |
-| Test suite | **527 tests** passing |
+| Test suite | **545 tests** passing |
 
 <p align="center">
-  <img src="docs/figures/detector-vs-baselines.png" alt="On the 2024 test our detector catches 85 % of attacks against 70 % for standard statistical thresholds and 32 % for standard anomaly detection (Isolation Forest), and reaches a point F1 of 0.51, 2.4 and 47 times higher." width="100%">
+  <img src="docs/figures/detector-vs-baselines.png" alt="On the 2024 test our detector catches 86 % of attacks against 64 % for standard statistical thresholds and 30 % for standard anomaly detection (Isolation Forest), and reaches a point F1 of 0.51, 3.1 and 53 times higher." width="100%">
 </p>
 
 <p align="center">
-  <img src="docs/figures/detection-by-family.png" alt="Share of 2024 test attacks detected, by attack family: 100 % for stuck, injected rain and out-of-range values, 96 % for gain, noise and multi-station offsets; first alert at onset for 8 families." width="80%">
+  <img src="docs/figures/detection-by-family.png" alt="Share of 2024 test attacks detected, by attack family: 100 % for stuck, injected rain, out-of-range values and gain, 96 % for drift, noise and multi-station offsets; first alert at onset for 8 families." width="80%">
 </p>
 
 <details>
@@ -90,7 +90,7 @@ seeds never used during development. No number below was tuned on the test year.
 
 Point F1 is a strict measure. It scores **every 5-minute value** an attack changes, so a 24-hour attack
 caught after 2 hours already counts 8 % of its points as missed, even though the attack was found. The
-attack-level number (85 % caught, median 5 minutes) is the one an operator experiences.
+attack-level number (86 % caught, median 5 minutes) is the one an operator experiences.
 
 The detector is weakest on:
 - small offsets (±0.75 °C or %);
@@ -98,7 +98,7 @@ The detector is weakest on:
 - slow drifts in their first hours;
 - network-wide biases of 1 °C or less.
 
-Humidity false alarms (0.066 per station-variable-day) are above the 0.05 budget; the other variables
+Humidity false alarms (0.064 per station-variable-day) are above the 0.05 budget; the other variables
 are well under it.
 
 Full results: [layer3-detection.md § 10](docs/layer3-detection.md#10-results) and
@@ -155,7 +155,8 @@ the audit trail (`python -m dashboard.app`, see [Quick start](#quick-start)).
 ## Quick start
 
 **Live demo with Docker only:** `docker compose up -d`, then open http://127.0.0.1:8000. Broker,
-signing stations, Layer 1 receiver, the 155-station replay and the dashboard start together; see
+signing stations, Layer 1 receiver, the 155-station replay and the dashboard start together, and the
+dashboard follows the attacks as they happen; see
 [docs/docker.md](docs/docker.md).
 
 Requirements for the native setup: Python 3.14. The full walkthrough, with every output explained, is the

@@ -1,4 +1,4 @@
-# Layer 3: detection
+ add# Layer 3: detection
 
 The detector decides, every 5 minutes, whether the temperature, humidity and rain readings of the 155
 WegenerNet stations have been manipulated, including readings that carry a valid signature. It
@@ -321,11 +321,11 @@ count every changed value of every attack (one station, one variable, one 5-minu
 | Variable | Model, calibration, confirmation, α | F1 | Precision | Recall | False episodes / stream-day |
 |---|---|---:|---:|---:|---:|
 | T | Extra Trees, seasonal, direct, 3·10⁻⁴; network check 5.5 | 0.363 | 0.787 | 0.236 | 0.050 |
-| RH | HistGradientBoosting, rolling, direct, 3·10⁻⁴; network check 5.0 | 0.637 | 0.791 | 0.533 | 0.051 |
+| RH | HistGradientBoosting, rolling, hybrid, 10⁻³; network check 5.0 | 0.638 | 0.775 | 0.543 | 0.055 |
 | Precip | HistGradientBoosting, seasonal, hybrid, 10⁻⁵ | 0.942 | 0.963 | 0.923 | 0.002 |
-| all | | 0.575 | 0.794 | 0.450 | 0.034 |
+| all | | 0.576 | 0.781 | 0.457 | 0.035 |
 
-The RH rate is just above the 0.05 budget: the station detector gives 0.039, and the network check
+The RH rate is just above the 0.05 budget: the station detector gives 0.042, and the network check
 0.012 on the validation blocks against 0.006 per day on all of 2023, the figure its threshold was set
 on.
 
@@ -336,22 +336,22 @@ on.
 | Variable | F1 | Precision | Recall | False episodes / stream-day |
 |---|---:|---:|---:|---:|
 | T | 0.482 | 0.806 | 0.344 | 0.034 |
-| RH | 0.519 | 0.748 | 0.397 | 0.066 |
+| RH | 0.519 | 0.743 | 0.399 | 0.064 |
 | Precip | 0.919 | 0.971 | 0.873 | 0.001 |
-| all | **0.513** | **0.763** | **0.386** | **0.034** |
+| all | **0.513** | **0.760** | **0.387** | **0.033** |
 
-- **Events:** 85 % of attacks get at least one alert while they run. Median delay from attack start to
-  first alert: 5 min (quartiles 0 and 35 min, 90th percentile 240 min).
-- **False alarms:** 0.034 false episodes per stream-day over the 465 streams, about 16 per day across the
-  network. RH is over budget in 2024 (0.066): its station detector gives 0.043, and the network check
+- **Events:** 86 % of attacks get at least one alert while they run. Median delay from attack start to
+  first alert: 5 min (quartiles 0 and 37.5 min, 90th percentile 236 min).
+- **False alarms:** 0.033 false episodes per stream-day over the 465 streams, about 15 per day across the
+  network. RH is over budget in 2024 (0.064): its station detector gives 0.041, and the network check
   0.024 (8 false alarms in 338 days, each one counted on all 155 RH streams).
 - **Three ways of counting** (`test_metric_views.csv`): strict point F1 0.513; point-adjusted F1 0.858
   (any alert inside an attack counts the whole attack as found, common in the literature and shown only
-  for comparison); event recall 0.851.
+  for comparison); event recall 0.858.
 - **Baselines** (all variables, F1): selected 0.513, Extra Trees alone 0.220, HistGradientBoosting alone
-  0.215, unsupervised scores alone 0.209, Isolation Forest 0.011. Network bias holds 86 % of the changed
-  points in 2024. Without it the baselines score 0.775, 0.774, 0.514 and 0.065, and the selected
-  station detector 0.779. (The selected rule shows precision 0.46 on that subset only because the network
+  0.215, unsupervised scores alone 0.168, Isolation Forest 0.010. Network bias holds 86 % of the changed
+  points in 2024. Without it the baselines score 0.775, 0.777, 0.451 and 0.059, and the selected
+  station detector 0.777. (The selected rule shows precision 0.45 on that subset only because the network
   check's alerts during network-bias attacks stay counted as false while their hits are removed.)
 
 ### 10.3 Per attack family (2024, selected rule)
@@ -361,20 +361,20 @@ on.
 | invalid_range | 26 | 1.00 | 1.00 | 0 |
 | rain_inject | 26 | 1.00 | 0.99 | 5 |
 | stuck | 24 | 1.00 | 0.97 | 20 |
-| noise | 26 | 0.96 | 0.94 | 5 |
-| offset | 24 | 0.83 | 0.83 | 0 |
-| cycle_shaped | 26 | 0.88 | 0.83 | 0 |
+| noise | 26 | 0.96 | 0.95 | 5 |
+| offset | 24 | 0.83 | 0.86 | 0 |
+| cycle_shaped | 26 | 0.88 | 0.85 | 0 |
+| gain | 26 | 1.00 | 0.81 | 0 |
 | spike | 25 | 0.76 | 0.77 | 0 |
-| gain | 26 | 0.96 | 0.77 | 0 |
+| intermittent_offset | 26 | 0.88 | 0.73 | 0 |
 | multi_offset | 26 | 0.96 | 0.70 | 0 |
-| intermittent_offset | 26 | 0.88 | 0.69 | 0 |
-| realistic_replace | 26 | 0.88 | 0.66 | 40 |
+| realistic_replace | 26 | 0.88 | 0.67 | 40 |
+| drift | 26 | 0.96 | 0.60 | 260 |
 | rain_suppress | 26 | 0.54 | 0.60 | 12.5 |
-| drift | 26 | 0.92 | 0.60 | 275 |
-| multivariate | 26 | 0.85 | 0.57 | 0 |
-| flatline | 26 | 0.69 | 0.48 | 57.5 |
+| multivariate | 26 | 0.85 | 0.58 | 0 |
+| flatline | 26 | 0.69 | 0.50 | 60 |
 | rain_scale | 26 | 0.65 | 0.44 | 15 |
-| network_bias | 26 | 0.69 | 0.33 | 22.5 |
+| network_bias | 26 | 0.73 | 0.33 | 35 |
 
 What is missed: small sizes (±0.75 °C or % offsets and spikes), rain changes in light rain (a factor of
 0.5 is found in 2 of 7 attacks), slow drifts in their first hours, and network biases of ±1 or less.
@@ -420,7 +420,7 @@ attack):
 | T offset, all stations within 3 km | 1 °C (82 %) | 0.09 | 0.12 |
 | T offset, all stations within 6 km | 1 °C (100 %) | 0.08 | 0.07 |
 | T network bias (all 155 stations) | 2 °C (100 %) | 0.55 | 0.23 |
-| RH offset | 6 % (89 %) | 0 | 0.52 |
+| RH offset | 6 % (89 %) | 0 | 0.62 |
 
 A 0.5 °C offset on one station is found in half of the attacks, 0.25 °C in 42 %; a shift of the whole
 network by 1 °C or less is not found above chance.

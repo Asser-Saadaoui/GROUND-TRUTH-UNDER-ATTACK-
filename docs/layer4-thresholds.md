@@ -73,18 +73,18 @@ Validation results (2023), best rules within the budgets and a few others:
 
 | Rule (suspicious \| quarantine) | False suspicious / station-month | False quarantines / station-month | Nominal time not trusted | Attacked stations quarantined | Attacked stations suspicious | Median time to quarantine |
 |---|---:|---:|---:|---:|---:|---:|
-| **2 in 3 h \| 18 in 24 h (chosen)** | **0.65** | **0.062** | **0.6 %** | **67 %** | **88 %** | **100 min** |
-| 6 in 3 h \| 18 in 24 h | 0.29 | 0.062 | 0.4 % | 67 % | 82 % | 100 min |
-| 3 in 3 h \| 24 in 24 h | 0.49 | 0.045 | 0.5 % | 65 % | 85 % | 130 min |
-| 4 in 6 h \| 12 in 24 h (over budget) | 0.38 | 0.131 | 0.8 % | 73 % | 84 % | 60 min |
-| 3 in 6 h \| 6 in 12 h (over budget) | 0.50 | 0.307 | 0.8 % | 81 % | 85 % | 35 min |
-| 2 in 3 h \| 4 in 24 h (over budget) | 0.61 | 0.368 | 1.6 % | 84 % | 88 % | 25 min |
+| **2 in 3 h \| 18 in 24 h (chosen)** | **0.77** | **0.093** | **0.8 %** | **67 %** | **88 %** | **97.5 min** |
+| 6 in 3 h \| 18 in 24 h | 0.36 | 0.093 | 0.6 % | 67 % | 82 % | 97.5 min |
+| 3 in 3 h \| 24 in 24 h | 0.61 | 0.070 | 0.6 % | 65 % | 85 % | 125 min |
+| 4 in 6 h \| 12 in 24 h (over budget) | 0.50 | 0.165 | 1.0 % | 73 % | 84 % | 60 min |
+| 3 in 6 h \| 6 in 12 h (over budget) | 0.62 | 0.388 | 1.0 % | 82 % | 85 % | 35 min |
+| 2 in 3 h \| 4 in 24 h (over budget) | 0.72 | 0.483 | 2.0 % | 84 % | 88 % | 22.5 min |
 
-32 of the 96 rules stay within both budgets; the quarantine budget is the binding one. Every
+24 of the 96 rules stay within both budgets; the quarantine budget is the binding one. Every
 "18 in 24 h" rule quarantines the same 67 % of attacked stations with the same false quarantines: the
 suspicious threshold does not change quarantines. The tool keeps the first of these ties, 2 in 3 h,
 which also marks the most attacked stations suspicious (88 %): a suspicious station's values are
-already imputed or withheld instead of released. Its cost is 0.65 false "suspicious" entries per
+already imputed or withheld instead of released. Its cost is 0.77 false "suspicious" entries per
 station-month, within the budget; "6 in 3 h" halves that if analysts find it too noisy.
 
 **Exit values.** `quarantine_exit_alerts = 6` and `trusted_exit_alerts = 0` are below the entry values
@@ -99,14 +99,14 @@ used in development; `reports/layer4-thresholds.json`):
 
 | | Validation 2023 | Test 2024 |
 |---|---:|---:|
-| False suspicious per station-month | 0.65 | 0.63 |
-| False quarantines per station-month | 0.062 | 0.052 |
-| Nominal station-time not trusted | 0.63 % | 0.59 % |
+| False suspicious per station-month | 0.77 | 0.67 |
+| False quarantines per station-month | 0.093 | 0.066 |
+| Nominal station-time not trusted | 0.81 % | 0.66 % |
 | Station-level attacks | 200 | 411 |
-| Attacked stations quarantined during the attack | 67 % | 63 % |
+| Attacked stations quarantined during the attack | 67 % | 64 % |
 | Attacked stations suspicious during the attack | 88 % | 84 % |
-| Median time to quarantine | 100 min | 92.5 min |
-| Quarantines of stations no station-level attack touched, attacked replays | 0.29 per station-month | 0.37 per station-month |
+| Median time to quarantine | 97.5 min | 90 min |
+| Quarantines of stations no station-level attack touched, attacked replays | 0.34 per station-month | 0.40 per station-month |
 
 The last line is higher than on nominal data: an attacked station also moves its neighbours'
 spatial features, so neighbours collect alerts too. Their values are imputed or withheld for a while,
@@ -117,21 +117,21 @@ By attack family (2024):
 | Family | Attacks | Stations quarantined | Stations suspicious | Median time to quarantine (min) |
 |---|---:|---:|---:|---:|
 | rain_inject | 26 | 85 % | 100 % | 90 |
+| gain | 26 | 81 % | 100 % | 85 |
+| intermittent_offset | 26 | 81 % | 92 % | 85 |
 | cycle_shaped | 26 | 81 % | 88 % | 85 |
-| gain | 26 | 81 % | 96 % | 85 |
 | stuck | 24 | 79 % | 100 % | 105 |
-| drift | 26 | 77 % | 92 % | 317.5 |
-| intermittent_offset | 26 | 77 % | 88 % | 85 |
 | invalid_range | 26 | 77 % | 100 % | 85 |
+| drift | 26 | 77 % | 96 % | 312.5 |
+| offset | 24 | 75 % | 83 % | 85 |
 | noise | 26 | 73 % | 96 % | 95 |
-| realistic_replace | 26 | 73 % | 88 % | 185 |
-| offset | 24 | 67 % | 83 % | 85 |
+| realistic_replace | 26 | 73 % | 88 % | 175 |
 | multivariate | 26 | 62 % | 85 % | 85 |
-| flatline | 26 | 58 % | 65 % | 145 |
+| flatline | 26 | 58 % | 65 % | 150 |
 | multi_offset | 26 | 51 % | 75 % | 115 |
-| rain_suppress | 26 | 31 % | 50 % | 95 |
+| rain_suppress | 26 | 31 % | 50 % | 97.5 |
 | rain_scale | 26 | 27 % | 69 % | 105 |
-| spike | 25 | 4 % | 60 % | 0 |
+| spike | 25 | 8 % | 60 % | 0 |
 
 Attacks shorter than the time to quarantine end first: spikes (5–15 min) and most 1-hour attacks
 reach "suspicious" at best. That is the intended trade-off: their values are imputed or withheld while

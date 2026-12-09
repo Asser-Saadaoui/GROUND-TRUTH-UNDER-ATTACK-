@@ -26,14 +26,14 @@
     "long_window": 288,
     "quarantine_alerts": 18,
     "quarantine_exit_alerts": 6,
-    "false_suspicious_per_station_month": 0.6472108226760832,
-    "false_quarantines_per_station_month": 0.06158379461729338,
-    "nominal_time_not_trusted": 0.006250795317172489,
+    "false_suspicious_per_station_month": 0.7668925367436534,
+    "false_quarantines_per_station_month": 0.09295667112044284,
+    "nominal_time_not_trusted": 0.008056828063031537,
     "events": 200,
     "events_quarantined_share": 0.668513888888889,
-    "events_suspicious_share": 0.8798611111111111,
-    "median_minutes_to_quarantine": 100.0,
-    "innocent_quarantines_per_station_month": 0.28890294646873593
+    "events_suspicious_share": 0.8843055555555556,
+    "median_minutes_to_quarantine": 97.5,
+    "innocent_quarantines_per_station_month": 0.34093286099865044
   },
   "test_2024": {
     "short_window": 36.0,
@@ -41,14 +41,14 @@
     "long_window": 288.0,
     "quarantine_alerts": 18.0,
     "quarantine_exit_alerts": 6.0,
-    "false_suspicious_per_station_month": 0.6268765508684864,
-    "false_quarantines_per_station_month": 0.052288127505249096,
-    "nominal_time_not_trusted": 0.005851612373014358,
+    "false_suspicious_per_station_month": 0.6721929280397023,
+    "false_quarantines_per_station_month": 0.06565064897881276,
+    "nominal_time_not_trusted": 0.006585690123221141,
     "events": 411.0,
-    "events_quarantined_share": 0.6260845584236807,
-    "events_suspicious_share": 0.8354500128956878,
-    "median_minutes_to_quarantine": 92.5,
-    "innocent_quarantines_per_station_month": 0.37056775192021096
+    "events_quarantined_share": 0.6358169185210044,
+    "events_suspicious_share": 0.843303486807556,
+    "median_minutes_to_quarantine": 90.0,
+    "innocent_quarantines_per_station_month": 0.3991803278688525
   },
   "test_2024_by_family": [
     {
@@ -62,28 +62,28 @@
       "family": "drift",
       "events": 26,
       "quarantined_share": 0.7692307692307693,
-      "suspicious_share": 0.9230769230769231,
-      "median_minutes_to_quarantine": 317.5
+      "suspicious_share": 0.9615384615384616,
+      "median_minutes_to_quarantine": 312.5
     },
     {
       "family": "flatline",
       "events": 26,
       "quarantined_share": 0.5769230769230769,
       "suspicious_share": 0.6538461538461539,
-      "median_minutes_to_quarantine": 145.0
+      "median_minutes_to_quarantine": 150.0
     },
     {
       "family": "gain",
       "events": 26,
       "quarantined_share": 0.8076923076923077,
-      "suspicious_share": 0.9615384615384616,
+      "suspicious_share": 1.0,
       "median_minutes_to_quarantine": 85.0
     },
     {
       "family": "intermittent_offset",
       "events": 26,
-      "quarantined_share": 0.7692307692307693,
-      "suspicious_share": 0.8846153846153846,
+      "quarantined_share": 0.8076923076923077,
+      "suspicious_share": 0.9230769230769231,
       "median_minutes_to_quarantine": 85.0
     },
     {
@@ -97,7 +97,7 @@
       "family": "multi_offset",
       "events": 26,
       "quarantined_share": 0.5123366735435702,
-      "suspicious_share": 0.7449982807741429,
+      "suspicious_share": 0.7537589645348266,
       "median_minutes_to_quarantine": 115.0
     },
     {
@@ -117,7 +117,7 @@
     {
       "family": "offset",
       "events": 24,
-      "quarantined_share": 0.6666666666666666,
+      "quarantined_share": 0.75,
       "suspicious_share": 0.8333333333333334,
       "median_minutes_to_quarantine": 85.0
     },
@@ -140,19 +140,19 @@
       "events": 26,
       "quarantined_share": 0.3076923076923077,
       "suspicious_share": 0.5,
-      "median_minutes_to_quarantine": 95.0
+      "median_minutes_to_quarantine": 97.5
     },
     {
       "family": "realistic_replace",
       "events": 26,
       "quarantined_share": 0.7307692307692307,
       "suspicious_share": 0.8846153846153846,
-      "median_minutes_to_quarantine": 185.0
+      "median_minutes_to_quarantine": 175.0
     },
     {
       "family": "spike",
       "events": 25,
-      "quarantined_share": 0.04,
+      "quarantined_share": 0.08,
       "suspicious_share": 0.6,
       "median_minutes_to_quarantine": 0.0
     },

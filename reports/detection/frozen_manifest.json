@@ -1,9 +1,9 @@
 {
-  "frozen_at": "2026-12-08 01:33:29",
+  "frozen_at": "2026-12-09 15:08:57",
   "files": {
     "data/processed/detection/reference.joblib": "f8cd421a150e53426fdb23ff13bc83a0127c1f44771f74b9e830838aa654bfc8",
     "data/processed/detection/calibration/tails.npz": "6b67b4fe6b93ca4e8852f30324a06f486392e132138f68ff0fe5d93e11ad3eab",
-    "reports/detection/selection.json": "f0093b20ce51e698506f5376c507890f99768fb59d8fdca7d7093ba1fe8dc6d7",
+    "reports/detection/selection.json": "01c38b77f4ce474f9fab97db3e2e0384b9295444cd685aae2514dbe2b1649a36",
     "config/detection.yaml": "0b27c7f28055fc8cc32ecdcfbba95b3b4c793595f31d1d9c7b7e4351b41917cd",
     "data/processed/detection/models/extra_trees_Precip.joblib": "8efa50e9119496370b0cd4fe57bb17320b5c143d8e9144b18c51bafb54b4cc89",
     "data/processed/detection/models/extra_trees_RH.joblib": "bf5f4811fbc5e767535733ff49ad32b0656c85804f82a6af41392d3a86bcb769",
@@ -16,11 +16,11 @@
     "data/processed/detection/models/isolation_T.joblib": "ec0a1d3d5466bf863cf1c789006f7ace93ded56fb774af0d89b89f63f39aa2da",
     "core/detection/__init__.py": "f48e68c3e4372b10e99d0491aac8062825cc0b34a5ee4f020fbd12df813c6569",
     "core/detection/attacks.py": "eecf8b3019d9d051392331d3fe5e2dc069a9070500787fb628fdcf2c7a085f15",
-    "core/detection/calibration.py": "3eb0b8e78fc1b9b5a063fb1e896bb284fc9bf27e5d3b7b86b726694f0329e3ec",
+    "core/detection/calibration.py": "19ec6a712c15079500fd41961e6904636df87f1b414db65a9d916e228da1dc09",
     "core/detection/common.py": "7f1a1917a7345010c875588ed066d861029d6fc291d4d4cea9ce570dc68540df",
     "core/detection/data.py": "fee3848034063d794f6e8494b711753f8bbdcc1d85c1ae403d608c4aff286998",
     "core/detection/decision.py": "5eb8bde4a3febd5a99080ad1af69c5b26eaa339250b5a4746c5f2cd4b1a55f50",
-    "core/detection/detector.py": "11f11917cb4ad5b6540d88743b10d3a07bd9abc220d8110dc70e610146cf5967",
+    "core/detection/detector.py": "ab1fd8ecb740ffde2a8eddf4ff1b734a54d9e2fa8352f0e3c3d995f89e8f9701",
     "core/detection/features.py": "94cba587a4f146ad3c159469d69c786ce423e557d79c9ebd80cd2c316d03d6a0",
     "core/detection/live.py": "041dec0dd775a95e14e3f7c29344f0e06ef99cf5ca4e19b320f0377c8c983b2f",
     "core/detection/metrics.py": "64536327a876297c1532422ea9d9ed143b1fa1329c1d191a42228a654e02b777",
@@ -28,7 +28,7 @@
     "core/detection/network_check.py": "7b9acb48dc59ca2a5f02acaa460a562da75aceb9523b1eb13343fa58a1e8ea5a",
     "core/detection/ops.py": "9ed1bd54ff4004086eba7a509bfa3cc6396855bc586b7c031b67e6e6ca90debd",
     "core/detection/reference.py": "8f04bd4996cd12b961363ae514676f1fb648534cf71b636b27083784ab1a6832",
-    "core/detection/stages.py": "6afdf0b4f2bd890072df704c35dd5e4f4872bf3bdff38227dd708081bf340929"
+    "core/detection/stages.py": "88395abb826d1f3cff4745c781186d022c1c8a70882cc010d007ce852dffe658"
   },
   "note": "The test stage refuses to run if any of these files changed after freezing."
 }

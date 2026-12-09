@@ -314,6 +314,7 @@ class AuditReader:
 
     def chain(self):
         """``ChainStatus`` of the log and its head anchor (incremental, see class docstring)."""
+        anchor_head = read_anchor(self.anchor)           # before the rows: a live writer commits rows first
         with self._lock, self._connect() as db:
             now, cache = time.monotonic(), self._cache
             full = cache is None or not cache["ok"] or now - cache["full_at"] > self.full_every
@@ -333,7 +334,7 @@ class AuditReader:
             def hash_at(s):
                 row = db.execute("SELECT hash FROM audit_log WHERE seq = ?", (s,)).fetchone()
                 return row[0] if row else None
-            anchor = check_anchor(read_anchor(self.anchor), hash_at, count, self.anchor_key) if ok else "broken"
+            anchor = check_anchor(anchor_head, hash_at, count, self.anchor_key) if ok else "broken"
         return ChainStatus(ok, count, bad, anchor)
 
 
@@ -748,10 +749,10 @@ def create_app(db_path, release_token=None, anchor_key=None, policy=None, tiles=
 </div></div></body></html>""", headers={"Cache-Control": "no-cache"})
 
     def missing():
-        return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>No audit log · Layer 4</title>
+        return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="5"><title>No audit log · Layer 4</title>
 <link rel="stylesheet" href="{asset("style.css")}"></head><body><header><div class="brand"><h1>Sensor trust and response</h1></div></header>
 <main><div class="banner error">Audit log not found: <span class="mono">{e(reader.path)}</span></div>
-<p>Build the demo log with <span class="mono">python -m scripts.demo_end_to_end</span>.</p></main></body></html>""")
+<p>Build the demo log with <span class="mono">python -m scripts.demo_end_to_end</span>. This page reloads every 5 s.</p></main></body></html>""")
 
     def chain_banner(chain):
         if not chain.ok:
