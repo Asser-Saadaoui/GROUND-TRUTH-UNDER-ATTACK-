@@ -9,7 +9,7 @@ Layer 2 (validation, alignment, feature windows). For the overall system, start 
 From the project root, using your environment's Python:
 
 ```text
-python -m scripts.demo_processing
+python -m scripts.demo_offline
 ```
 
 This needs no broker setup and exercises real signatures followed by Layer 2
@@ -75,7 +75,7 @@ Commands below use `python` as shorthand for your environment's executable.
 ## Offline signing demo
 
 ```text
-python -m scripts.demo_signing
+python -m scripts.demo_offline     # the Layer 1 part runs first
 ```
 
 This uses temporary synthetic keys/readings to demonstrate three independent
@@ -88,7 +88,7 @@ Provision once at the final project location:
 
 ```text
 python -m scripts.setup_local
-python -m scripts.manage_registry init
+python -m scripts.manage_keys init
 ```
 
 Enter a password of at least 16 characters. Input is not echoed. Retain it for
@@ -193,16 +193,15 @@ provisioning is exercised when the remaining provisioning tests run there.
 | `core/provenance/replay_protection.py` | Configurable age/future-skew policy |
 | `core/pipeline.py` | Durable at-least-once L4/L2 routing seam |
 | `adapters/live_mqtt.py` | Bounded receiver with manual QoS acknowledgement |
-| `scripts/manage_registry.py`, `scripts/receive_mqtt.py` | Receiver administration and CLI |
+| `scripts/manage_keys.py`, `scripts/receive_mqtt.py` | Key generation, receiver trust store and receiver CLI |
 | `scripts/simulate_sensors.py` | Independent multi-sensor simulation |
-| `scripts/generate_keys.py` | Standalone encrypted sensor-key provisioning |
 | `scripts/setup_local.py` | Complete private local bundle |
 | `scripts/observe_mqtt.py` | Diagnostic subscriber, not Layer 1b |
 | `core/processing/validator.py`, `engine.py` | Semantic validation, normalization and bounded FeatureWindow construction |
 | `core/processing/alignment.py`, `features.py` | UTC buckets and temporal/spectral/spatial features |
 | `core/processing/references.py`, `policy.py` | Causal reference matching and explicit processing policy |
 | `core/processing/journal.py` | Read complete trusted verifier evidence without changing it |
-| `scripts/demo_processing.py`, `scripts/build_feature_window.py` | Synthetic integrated demo and journal-to-window CLI |
+| `scripts/demo_offline.py`, `scripts/build_feature_window.py` | Synthetic Layers 1-2 demo and journal-to-window CLI |
 | `adapters/wegenernet_stations.py`, `core/processing/stations.py` | The 155 stations as signed records and their 5-minute FeatureWindows |
 | `scripts/export_stations.py`, `scripts/validate_station_export.py` | Export a date range through Layers 1–2; independent check of the export |
 | `attacks/`, `evaluation/` | Layer 1 attacks and measurements (see [project-structure.md](project-structure.md)) |

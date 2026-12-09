@@ -288,7 +288,7 @@ def test_layer2_failure_retries_same_event_id(rig):
 
 def test_registry_import_validates_fingerprint_before_creating_database(tmp_path):
     import json
-    from scripts.generate_keys import generate_sensor_bundle
+    from scripts.manage_keys import generate_sensor_bundle
     bundle = tmp_path / 'bundle'
     generate_sensor_bundle(bundle, ['sensor_01'], b'synthetic-test-password')
     path = bundle / 'public_registry.json'

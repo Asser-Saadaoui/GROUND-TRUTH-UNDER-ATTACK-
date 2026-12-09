@@ -1,14 +1,15 @@
-"""Deterministic synthetic Layer 2 demonstration with real Ed25519 verification."""
+"""Offline Layers 1-2 demo with temporary keys: sign, verify, tamper, then build one FeatureWindow."""
 from datetime import datetime, timedelta, timezone
-import json
 from pathlib import Path
 import tempfile
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from core.contracts import Location, ReferenceObservation
+
+from core.contracts import Location, ReferenceObservation, SignedReading
 from core.processing.engine import ProcessingEngine
 from core.processing.policy import ProcessingPolicy
-from core.provenance.codec import encode_reading
+from core.provenance.codec import decode_reading, encode_reading, record_hash, signing_bytes
 from core.provenance.keyregistry import KeyRegistry
 from core.provenance.keys import key_id
 from core.provenance.signer import SensorSigner
@@ -16,7 +17,35 @@ from core.provenance.state import SignerState
 from core.provenance.verifier import Verifier
 
 
-def main():
+def layer1():
+    with tempfile.TemporaryDirectory(prefix="cis-signing-") as temporary:
+        keys = {f"sensor_{i:02d}": Ed25519PrivateKey.generate() for i in range(1, 4)}
+        state = SignerState.create(Path(temporary) / "state.sqlite3",
+                                  [(sensor, key_id(key), "stream_01") for sensor, key in keys.items()])
+        for sensor, key in keys.items():
+            signer = SensorSigner(sensor, "stream_01", key, state)
+            history = []
+            for index in range(3):
+                reading = signer.sign(25.0 + index, timestamp=datetime(2026, 1, 1, tzinfo=timezone.utc)
+                                      + timedelta(seconds=2 * index))
+                key.public_key().verify(reading.signature, signing_bytes(reading))
+                assert decode_reading(encode_reading(reading)) == reading
+                if history:
+                    assert reading.prev_hash == record_hash(history[-1])
+                history.append(reading)
+            changed = SignedReading.model_validate({**history[0].model_dump(), "value": 999.0})
+            try:
+                key.public_key().verify(changed.signature, signing_bytes(changed))
+            except InvalidSignature:
+                pass
+            else:
+                raise AssertionError("tampering was not detected")
+            assert history[1].prev_hash != record_hash(changed)
+            print(f"{sensor}: 3 SIGNED; CBOR ROUNDTRIP OK; CHAIN CREATED; TAMPERING CHECK OK")
+        print("OFFLINE L1a DEMO PASSED; no broker or Layer 1b verifier was used.")
+
+
+def layer2():
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)
     end = start + timedelta(seconds=60)
     events = []
@@ -48,8 +77,8 @@ def main():
         assert all(p.ready_for_analysis for p in result.window.readings)
         print('LAYER 2 DEMO PASS — synthetic inputs; real signatures; 48 normalized readings')
         print(result.window.model_dump_json(indent=2))
-    return 0
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    layer1()
+    layer2()

@@ -22,7 +22,7 @@ from core.provenance.keys import load_private_key
 from core.provenance.signer import SensorSigner
 from core.provenance.state import SignerState
 from core.provenance.verifier import Verifier
-from scripts.generate_keys import generate_sensor_bundle
+from scripts.manage_keys import generate_sensor_bundle
 
 
 def make_signer(tmp_path):
@@ -73,11 +73,11 @@ def test_actual_window_cli(tmp_path):
 
 
 def test_actual_processing_demo():
-    result=subprocess.run([sys.executable,'-m','scripts.demo_processing'],cwd=Path(__file__).resolve().parents[1],
+    result=subprocess.run([sys.executable,'-m','scripts.demo_offline'],cwd=Path(__file__).resolve().parents[1],
                           capture_output=True,text=True,timeout=20)
     assert result.returncode==0,result.stderr
-    first,serialized=result.stdout.split('\n',1)
-    assert 'LAYER 2 DEMO PASS' in first
+    assert result.stdout.count('TAMPERING CHECK OK')==3 and 'OFFLINE L1a DEMO PASSED' in result.stdout
+    serialized=result.stdout.split('48 normalized readings\n',1)[1]
     window=FeatureWindow.model_validate_json(serialized)
     assert len(window.readings)==48
     assert window.spatial_features.availability=='available'

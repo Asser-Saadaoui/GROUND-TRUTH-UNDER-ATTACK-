@@ -55,7 +55,7 @@ def test_registry_and_receiver_cli_restart(broker, tmp_path):
     root, manifest = broker
     project = Path(__file__).resolve().parents[1]
     state = tmp_path / 'receiver.sqlite3'
-    init = subprocess.run([sys.executable, '-m', 'scripts.manage_registry', '--state', str(state),
+    init = subprocess.run([sys.executable, '-m', 'scripts.manage_keys', '--state', str(state),
                            'init', '--bundle', str(root / 'sensors')], cwd=project,
                           capture_output=True, text=True, timeout=15)
     assert init.returncode == 0, init.stderr

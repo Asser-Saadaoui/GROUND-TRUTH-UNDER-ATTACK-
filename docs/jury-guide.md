@@ -74,7 +74,7 @@ both exist the same command gives **246 passed, 11 skipped** (`reports/test-resu
 ## 3. Layer 1 under attack (no data needed, a few seconds)
 
 ```bash
-python -m scripts.demo_signing          # sign and verify readings with temporary keys
+python -m scripts.demo_offline          # sign, verify and process readings with temporary keys
 python -m scripts.demo_attacks          # record attacks: tamper, replay, gap, reorder, chain break, false data
 ```
 
@@ -137,8 +137,8 @@ The stages run in order and each is cached: it is skipped while its code, the da
 Then:
 
 ```bash
-python scripts/detector_live_memory.py         # live scorer memory and time per 5-minute tick
-python scripts/detector_metric_views.py        # the 2024 result under three ways of counting
+python scripts/detector_reports.py memory      # live scorer memory and time per 5-minute tick
+python scripts/detector_reports.py views       # the 2024 result under three ways of counting
 python -m pytest -q tests/test_detection.py
 ```
 

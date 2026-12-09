@@ -23,8 +23,8 @@ python scripts/fetch_geosphere.py           # GeoSphere stations -> data/externa
 python -m core.detection.stages all              # every stage in order (about 2.5 h on 16 cores)
 python -m core.detection.stages validation       # one stage; earlier stages must exist
 python -m core.detection.stages all --force      # recompute even when cached
-python scripts/detector_live_memory.py            # live scorer memory and latency in a fresh process
-python scripts/detector_metric_views.py           # the test result under three scorings
+python scripts/detector_reports.py memory         # live scorer memory and latency in a fresh process
+python scripts/detector_reports.py views          # the test result under three scorings
 pytest tests/test_detection.py              # unit tests (data tests skip if artifacts are missing)
 python scripts/build_notebook.py notebooks/sources/03_detector_training.py notebooks/03_detector_training.ipynb --run
 ```

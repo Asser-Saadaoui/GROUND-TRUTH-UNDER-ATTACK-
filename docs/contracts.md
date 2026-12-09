@@ -1,7 +1,7 @@
 # Internal data contracts
 
 Version 1.0 of the typed contracts between the layers (`core/contracts.py`). Generated JSON schemas are
-in `docs/schemas/`. Layer 3 consumes Layer 2 output through `core/detection/detector.py`; Layer 4 consumes
+in `docs/schemas/` (a test fails if they drift from the models). Layer 3 consumes Layer 2 output through `core/detection/detector.py`; Layer 4 consumes
 Layer 1 verdicts and Layer 3 rows as described in [layer4-response.md](layer4-response.md).
 
 ## Shared rules

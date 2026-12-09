@@ -1,6 +1,7 @@
 """Contract and dependency integration."""
 
 import json
+from pathlib import Path
 
 import cbor2
 import pytest
@@ -8,7 +9,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from paho.mqtt.client import CallbackAPIVersion, Client, MQTTv5
 
-from core.contracts import FeatureWindow, SignedReading
+from core.contracts import FeatureWindow, SignedReading, VerifiedReading
 
 pytestmark = pytest.mark.integration
 
@@ -51,7 +52,12 @@ def test_l3_consumer_stub_receives_window_and_l4_stub_sees_provenance(window_dat
     assert l4_contract_stub(window) == ("valid",)
 
 
-def test_json_schema_export_is_machine_readable():
-    for model in (SignedReading, FeatureWindow):
+def test_published_json_schemas_are_strict_and_up_to_date():
+    """docs/schemas/ must match the models; regenerate with the snippet in the failure message."""
+    for model in (SignedReading, VerifiedReading, FeatureWindow):
         schema = model.model_json_schema(mode="serialization")
-        assert json.loads(json.dumps(schema))["additionalProperties"] is False
+        path = Path(__file__).resolve().parents[1] / "docs" / "schemas" / f"{model.__name__}.json"
+        assert path.read_text(encoding="utf-8") == json.dumps(schema, indent=2) + "\n", \
+            f"{path.name} is stale: write json.dumps({model.__name__}.model_json_schema(mode='serialization'), indent=2)"
+        if model is not VerifiedReading:
+            assert schema["additionalProperties"] is False

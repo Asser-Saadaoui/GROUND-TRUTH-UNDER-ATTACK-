@@ -12,7 +12,7 @@ from core.provenance.keys import generate_key_pair, key_id, load_private_key
 from core.provenance.signer import SensorSigner
 from core.provenance.state import SignerState
 from core.secure_files import new_private_directory
-from scripts.generate_keys import generate_sensor_bundle
+from scripts.manage_keys import generate_sensor_bundle
 from scripts.simulate_sensors import flush_pending
 
 STAMP = datetime(2026, 10, 20, 12, tzinfo=timezone.utc)

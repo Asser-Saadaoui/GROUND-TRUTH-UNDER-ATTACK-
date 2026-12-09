@@ -27,8 +27,7 @@ they do not touch an installed Mosquitto service or an existing `local/` bundle.
 ## 2. Demos without a broker
 
 ```powershell
-.\.venv\Scripts\python.exe -m scripts.demo_signing      # Layer 1: sign and verify synthetic readings
-.\.venv\Scripts\python.exe -m scripts.demo_processing   # Layer 2: 48 signed readings -> FeatureWindow
+.\.venv\Scripts\python.exe -m scripts.demo_offline      # Layers 1-2: sign, verify, 48 readings -> FeatureWindow
 .\.venv\Scripts\python.exe -m scripts.demo_attacks      # signed-stream attack experiments
 ```
 
@@ -40,7 +39,7 @@ Provision a private bundle once:
 
 ```powershell
 .\.venv\Scripts\python.exe -m scripts.setup_local --output local --port 8883
-.\.venv\Scripts\python.exe -m scripts.manage_registry --state local/receiver.sqlite3 init --bundle local/sensors
+.\.venv\Scripts\python.exe -m scripts.manage_keys --state local/receiver.sqlite3 init --bundle local/sensors
 ```
 
 Enter a key password of at least 16 characters and keep it; the simulator needs it. Setup uses
@@ -70,7 +69,7 @@ a TLS failure with a plaintext or anonymous broker.
 Key administration (replace the placeholders with enrolled identifiers):
 
 ```powershell
-.\.venv\Scripts\python.exe -m scripts.manage_registry --state local/receiver.sqlite3 revoke --sensor sensor_01 --key-id "ENROLLED_KEY_ID"
+.\.venv\Scripts\python.exe -m scripts.manage_keys --state local/receiver.sqlite3 revoke --sensor sensor_01 --key-id "ENROLLED_KEY_ID"
 ```
 
 Rotation: `enroll --sensor sensor_01 --public-key PATH --stream NEW_STREAM --retire-key OLD_KEY_ID`

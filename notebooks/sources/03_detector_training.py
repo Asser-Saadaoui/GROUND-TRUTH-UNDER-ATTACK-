@@ -1098,7 +1098,7 @@ print(json.dumps(lr["layer4_example"], indent=2, default=str))
 
 # %% [markdown]
 # **Memory of the deployed scorer.** The test stage only knows the peak of the process that ran every stage.
-# `scripts/detector_live_memory.py` loads the live scorer alone in a fresh process, fills its 25-h buffer and
+# `scripts/detector_reports.py memory` loads the live scorer alone in a fresh process, fills its 25-h buffer and
 # scores 60 more snapshots.
 
 # %%
@@ -1108,7 +1108,7 @@ if mem_path.exists():
     display(pd.Series({k: v for k, v in mem.items() if not isinstance(v, (dict, list))}).to_frame("live scorer"))
     print("model files (MiB):", mem["model_files_mib"])
 else:
-    print("run `python scripts/detector_live_memory.py` to measure the live scorer's memory")
+    print("run `python scripts/detector_reports.py memory` to measure the live scorer's memory")
 
 # %%
 run("test")
@@ -1133,7 +1133,7 @@ both = fam[["event_recall", "point_recall"]].add_prefix("val ").join(tfam[["even
 display(both.sort_values("test event_recall"))
 
 # %% [markdown]
-# **The same test under three scorings.** `scripts/detector_metric_views.py` re-reads the saved test tables (nothing
+# **The same test under three scorings.** `scripts/detector_reports.py views` re-reads the saved test tables (nothing
 # is re-scored): strict point F1 (used everywhere above), point-adjusted F1 (common in the anomaly-detection
 # literature: one alert marks the whole attack as found, which inflates recall) and event-level recall with
 # the nominal false-alarm rate.
@@ -1143,7 +1143,7 @@ mv_path = REPORTS / "test_metric_views.csv"
 if mv_path.exists():
     display(pd.read_csv(mv_path))
 else:
-    print("run `python scripts/detector_metric_views.py` after the test stage")
+    print("run `python scripts/detector_reports.py views` after the test stage")
 
 # %% [markdown]
 # **Observations**
