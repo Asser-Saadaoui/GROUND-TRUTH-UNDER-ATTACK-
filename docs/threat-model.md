@@ -14,8 +14,10 @@ and configured trust roots. A software trust anchor is the initial target.
 | --- | --- | --- |
 | Modify a measurement in transit | Ed25519 integrity verification and TLS | Endpoint compromise remains possible |
 | Publish under an unknown sensor/key | Authorized key registry and broker ACLs | Registry provisioning must be protected |
-| Replay an authentic record | Per-stream sequence/time checks | Authorized resets and restarts need explicit policy |
-| Delete or reorder messages | Hash-chain and sequence findings | Network loss and malicious deletion cannot always be distinguished |
+| Replay an authentic record | Per-stream sequence/time checks; a resend of the record already accepted is marked as a duplicate | An operator resync (`manage_recovery accept-loss`) is a trusted decision; it is logged with operator and reason |
+| Delete or reorder messages | Hash-chain and sequence findings; buffered records are re-verified once the missing ones arrive (`manage_recovery recover`) | Network loss and malicious deletion cannot always be distinguished; skipping lost records needs an operator (`accept-loss`) |
+| Publish on another station's topic with valid credentials | Per-station broker ACL on the topic, plus the signature check in Layer 1 | Broker configuration must be protected |
+| Release a quarantined station by writing to the audit database | Releases carry an HMAC under `CIS_RELEASE_TOKEN`; Layer 4 ignores unsigned or mismatched ones | The token must be kept from the database writer |
 | Control a legitimate signing sensor | Temporal/spatial/reference features and L3 detection | Valid signatures do not imply accurate observations |
 | Coordinate neighboring compromised sensors | Disc scan over groups of stations (1.5–6 km), network check against independent GeoSphere stations, patch and network-wide attacks in the evaluation | Shared-source compromise can weaken consensus; small network-wide shifts stay below the network check |
 | Send malformed or oversized payloads | Bounded decoder and schema validation | Resource limits must precede parsing |

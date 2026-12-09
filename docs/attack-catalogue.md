@@ -53,6 +53,7 @@ largest size that still goes unnoticed ([layer3-detection.md § 10](layer3-detec
 | `drop` | record(s) removed | `gap` (on the next kept record) |
 | `reorder` | records swapped | `gap` / `replay` |
 | `shift_timestamp` | timestamp changed | `bad_signature` |
+| topic hijack (live broker) | a station's own TLS identity publishes on another station's topic | refused by the broker ACL; never reaches Layer 1 |
 
 ## Category C — stored-data faults (Layer 1 must catch)
 
@@ -63,7 +64,10 @@ largest size that still goes unnoticed ([layer3-detection.md § 10](layer3-detec
 
 B and C faults are caught deterministically by the Ed25519 signature, the per-station hash chain and
 sequence numbers: about 0.13 ms to verify a record on one laptop core (7,500 per second) and 104 bytes per record. `python -m scripts.demo_attacks`
-shows each status. Category A carries a valid signature (a signature proves *who sent* a reading, not
+shows each status; `docker compose run --rm attack` (or `python -m scripts.live_attacks`) runs the topic
+hijack and an in-transit tamper against the live broker ([docker.md](docker.md)). After a `gap`, the stream
+resumes only by an operator decision (`manage_recovery recover` or `accept-loss`), logged with name and
+reason. Category A carries a valid signature (a signature proves *who sent* a reading, not
 that it is *true*), which is why Layers 2 and 3 exist. Layer 4 combines both: a Layer 1 failure is
 never released and repeated failures quarantine the station until an analyst releases it; repeated
 Layer 3 alerts make it suspicious, then quarantined, and its values are imputed from trusted neighbours.

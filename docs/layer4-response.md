@@ -120,7 +120,9 @@ python -m dashboard.app --db local/demo-audit-log.sqlite3         # http://127.0
 ```
 
 `uvicorn dashboard.app:app` also works and reads the path from the `CIS_AUDIT_DB` environment variable.
-`--host` and `--port` change the address.
+`--host` and `--port` change the address. The dashboard can follow a log that is still being written:
+pages poll `/api/state-version` every 10 s and update in place, and until the log exists the page
+reloads every 5 s.
 
 | Page | Shows |
 |---|---|
@@ -152,19 +154,22 @@ browser makes no request outside this server; `CIS_MAP_TILES` can also name anot
 | `GET /api/docs` | Interactive API documentation |
 
 **Analyst release flow.** A provenance quarantine never ends on its own. The analyst enters a name and
-the reason on `/release`, which appends an `analyst_release` entry. At its next tick the engine reads
-new requests (`sync_releases`) and either applies them (the sensor returns to trusted with empty
+the reason on `/release`, which appends an `analyst_release` entry carrying an HMAC of the station,
+analyst, reason and time under `CIS_RELEASE_TOKEN`. At its next tick the engine reads new requests
+(`sync_releases`), ignores any whose HMAC does not match its own `CIS_RELEASE_TOKEN` (so a row written
+straight into the database cannot release a station), and either applies them (the sensor returns to trusted with empty
 history) or logs why it ignored them.
 
 **Security.** Browsing only reads the database (read-only SQLite connection); the release form is the
 only write. Every value is HTML-escaped. There is no user login: the server binds to 127.0.0.1 by
-default. Releases need `CIS_RELEASE_TOKEN` (else a random token printed at start), and cross-origin
+default. Releases need `CIS_RELEASE_TOKEN` (else a random token printed at start; Layer 4 must run with the same value), and cross-origin
 requests are refused. Put the dashboard behind an authenticating proxy (with HTTPS) before exposing it on a network.
 
 ## Demo data
 
 `scripts/demo_end_to_end.py` runs the four layers over 12 hours of real 2024 data (5 March by default,
-inside the test year) for all 155 stations, about 4 minutes:
+inside the test year) for all 155 stations, about 4 minutes (`--pace 2` slows it to one interval every
+2 s so the dashboard can follow it live, as the Docker demo does):
 
 - every reading is signed at its station (public offline test keys) and checked by the production verifier;
 - Layer 2 (`StationEngine`) builds the 5-minute windows;

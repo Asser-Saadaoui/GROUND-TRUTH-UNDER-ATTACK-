@@ -429,10 +429,10 @@ network by 1 °C or less is not found above chance.
 
 - **Live = batch.** The 5-minute live scorer (`core/detection/live.py`, used by `core/detection/detector.py`) reproduces
   the batch features within 8·10⁻⁶ and the same alerts on all 255 compared snapshots.
-- **Latency:** 1.13 s per 5-minute tick for all 155 stations and 3 variables (95th percentile 1.24 s) in
+- **Latency:** 1.07 s per 5-minute tick for all 155 stations and 3 variables (95th percentile 1.15 s) in
   a fresh process (`live_memory.json`); 6 ms per tick in batch over a whole episode.
 - **Memory:** live scorer 1.3 GB peak resident (0.78 GB after loading models, reference and tails); the
-  test stage 3.3 GB. Models on disk: 107 MB for Extra Trees, 1.5 MB for HistGradientBoosting; nominal
+  test stage 3.5 GB. Models on disk: 107 MB for Extra Trees, 1.5 MB for HistGradientBoosting; nominal
   tails 339 MB on disk, 5 MB kept in memory.
 - **Run time:** about 2 h 20 min for all stages on an 8-core laptop CPU, 14 GB RAM.
 

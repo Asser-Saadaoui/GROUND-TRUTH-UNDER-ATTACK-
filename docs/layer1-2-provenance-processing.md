@@ -51,7 +51,7 @@ to export and 5 minutes to validate.
 
 ## Fresh installation
 
-Target CPython 3.14 and Mosquitto 2.1.2. Docker is not required. Downloads:
+Target CPython 3.14 and Mosquitto 2.1.2. Docker is not required; it is an alternative that runs the whole demo ([docker.md](docker.md)). Downloads:
 https://www.python.org/downloads/ and https://mosquitto.org/download/.
 
 Windows PowerShell:

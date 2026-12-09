@@ -25,7 +25,9 @@ measured. One tick = one 5-minute interval.
 
 A tick counts as *alerted* when Layer 3's station detector (`station_alert`) fired on at least one of
 the station's three variables. Ticks that Layer 3 did not score (warm-up, missing history) are skipped:
-they neither add an alert nor push old alerts out of the windows.
+they neither add an alert nor push old alerts out of the windows. Layer 1 failures count in the tick
+they arrive (only a valid reading stamped later than the tick waits for its own tick), and the failure
+window keeps moving while a station sends nothing, so old failures age out of it.
 
 ## Decisions taken
 

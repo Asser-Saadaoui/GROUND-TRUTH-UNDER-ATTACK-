@@ -40,6 +40,7 @@ reports/         every measured result the documentation quotes
 | `requirements-dashboard.txt` | Layer 4 dashboard (FastAPI, uvicorn; httpx for its tests) |
 | `requirements-wegenernet.txt` | NetCDF and projection libraries for the station export and its independent validator |
 | `requirements.in` | Unpinned source list behind `requirements.txt` |
+| `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `.env.example` | The live demo in one `docker compose up -d`: broker, signing stations, Layer 1 receiver, replay and dashboard ([docker.md](docker.md)) |
 
 ## `core/`: the four layers
 
@@ -82,12 +83,13 @@ Run from the project folder as `python -m scripts.<name>`.
 
 | Group | Scripts |
 |---|---|
-| End to end | `demo_end_to_end.py`: the four layers over 12 h of real data with three attacks, or your own attack from a CSV, for the dashboard |
+| End to end | `demo_end_to_end.py`: the four layers over 12 h of real data with three attacks, or your own attack from a CSV, for the dashboard (`--pace` to watch it live) |
+| Docker demo | `compose_init.py` (fetch and verify the data pack, provision keys and certificates once), `build_demo_pack.py` (build the data pack and print its SHA-256) |
 | Layer 3 | `try_detector.py` (plant an attack, or your own values, in a 2024 episode and score it with the frozen detector; `--export` writes recorded values to edit); `fetch_geosphere.py` (reference stations for the network check); `detector_live_memory.py` (live scorer memory and latency); `detector_metric_views.py` (the test result under three scorings) |
 | Layers 1–2 | `export_stations.py` (sign, verify and process a date range into FeatureWindows), `validate_station_export.py` (independent check of that export), `demo_signing.py`, `demo_processing.py`, `demo_attacks.py`, `build_feature_window.py`, `export_schemas.py` |
-| Sensors and MQTT | `setup_local.py` (provision a local bundle), `generate_keys.py` (encrypted Ed25519 sensor keys), `simulate_sensors.py` (sign and publish readings over MQTT/TLS), `receive_mqtt.py` (Layer 1 receiver), `observe_mqtt.py` (diagnostic observer), `manage_registry.py`, `manage_recovery.py` |
+| Sensors and MQTT | `setup_local.py` (provision a local bundle), `generate_keys.py` (encrypted Ed25519 sensor keys), `simulate_sensors.py` (sign and publish readings over MQTT/TLS), `receive_mqtt.py` (Layer 1 receiver), `observe_mqtt.py` (diagnostic observer), `live_attacks.py` (topic hijack and a record altered after signing, on the live broker), `manage_registry.py`, `manage_recovery.py` (resend, recover, accept-loss) |
 | Measurement | `benchmark_layers1_2.py` (signing, verification and processing cost), `soak_test.py` (three sensors over mutual TLS with injected failures and recovery) |
-| Tooling | `build_notebook.py` (py-percent source to executed notebook), `check_environment.py` (dependency check) |
+| Tooling | `build_notebook.py` (py-percent source to executed notebook), `make_readme_figures.py` (README figures from `reports/`), `check_environment.py` (dependency check) |
 
 ## `tests/`
 
@@ -127,6 +129,7 @@ Mosquitto; tests that need the data or the trained detector are skipped, with th
 | File(s) | Content |
 |---|---|
 | `jury-guide.md` | How to install, test and read the output of the system |
+| `docker.md` | The live demo with Docker only: services, live attacks, recovery, data pack |
 | `project-structure.md` | This file |
 | `layer1-2-provenance-processing.md` | Layers 1–2 overview: signing demo, MQTT/TLS demo, delivery semantics, the station path |
 | `layer1-signing-protocol.md`, `layer1-verification.md` | Layer 1 design: signed bytes and transport; receiver verification, registry and recovery |
@@ -158,3 +161,5 @@ written while Layers 1–2 were built. [reports/README.md](../reports/README.md)
 | `data/external/geosphere/` | `python -m scripts.fetch_geosphere` | GeoSphere TAWES 10-minute data for the network check |
 | `data/interim/` | `notebooks/01_raw_data_quality.ipynb` | Clean-pixel mask read by the EDA notebook |
 | `local/` | demo and helper scripts | Demo audit log, exports, logs |
+| `dist/demo-pack.tar.gz` | `python -m scripts.build_demo_pack` | Data pack for the Docker demo |
+| `.env` | you (copy of `.env.example`) | Docker demo settings: data pack URL and SHA-256, dashboard port, pace |
