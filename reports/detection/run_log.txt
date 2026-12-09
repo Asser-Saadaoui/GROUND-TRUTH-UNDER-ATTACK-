@@ -408,3 +408,29 @@
 [2026-12-09 15:36:09] test: test-24 done
 [2026-12-09 15:37:01] test: test-25 done
 [2026-12-09 15:42:18] test: done in 1700 s
+[2026-12-09 16:15:19] reference: cached (inputs unchanged), skipping
+[2026-12-09 16:15:24] training_set: cached (inputs unchanged), skipping
+[2026-12-09 16:15:24] models: cached (inputs unchanged), skipping
+[2026-12-09 16:15:24] calibration: cached (inputs unchanged), skipping
+[2026-12-09 16:15:24] validation: cached (inputs unchanged), skipping
+[2026-12-09 16:15:25] validation: cached (inputs unchanged), skipping
+[2026-12-09 16:15:25] select: cached (inputs unchanged), skipping
+[2026-12-09 16:15:25] validation_report: cached (inputs unchanged), skipping
+[2026-12-09 16:16:31] lofo: cached (inputs unchanged), skipping
+[2026-12-09 16:16:31] evasion: cached (inputs unchanged), skipping
+[2026-12-09 16:16:31] freeze: cached (inputs unchanged), skipping
+[2026-12-09 16:16:31] live: cached (inputs unchanged), skipping
+[2026-12-09 16:16:31] test: cached (inputs unchanged), skipping
+[2026-12-09 16:17:59] reference: cached (inputs unchanged), skipping
+[2026-12-09 16:18:04] training_set: cached (inputs unchanged), skipping
+[2026-12-09 16:18:04] models: cached (inputs unchanged), skipping
+[2026-12-09 16:18:04] calibration: cached (inputs unchanged), skipping
+[2026-12-09 16:18:04] validation: cached (inputs unchanged), skipping
+[2026-12-09 16:18:04] validation: cached (inputs unchanged), skipping
+[2026-12-09 16:18:04] select: cached (inputs unchanged), skipping
+[2026-12-09 16:18:04] validation_report: cached (inputs unchanged), skipping
+[2026-12-09 16:19:10] lofo: cached (inputs unchanged), skipping
+[2026-12-09 16:19:10] evasion: cached (inputs unchanged), skipping
+[2026-12-09 16:19:10] freeze: cached (inputs unchanged), skipping
+[2026-12-09 16:19:10] live: cached (inputs unchanged), skipping
+[2026-12-09 16:19:10] test: cached (inputs unchanged), skipping

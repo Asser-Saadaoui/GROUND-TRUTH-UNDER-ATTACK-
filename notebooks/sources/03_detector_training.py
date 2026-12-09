@@ -678,19 +678,19 @@ plt.show()
 #
 # - **T:** Extra Trees, seasonal calibration, direct alarms at α = 3e-4. Station detector alone: F1 0.331,
 #   precision 0.80, recall 0.21, 0.037 false episodes per stream-day (budget 0.041 after the network check).
-# - **RH:** HistGB, rolling calibration (required for RH), direct alarms at α = 3e-4: F1 0.314, precision 0.87,
-#   recall 0.19, 0.039 false episodes per stream-day (budget 0.044). The best RH rule of any calibration
-#   (pooled) reaches 0.315, so requiring rolling calibration costs almost nothing.
+# - **RH:** HistGB, rolling calibration (required for RH), hybrid rule at α = 1e-3: F1 0.326, precision 0.82,
+#   recall 0.20, 0.042 false episodes per stream-day (budget 0.044). It is also the best RH rule of any
+#   calibration, so requiring rolling calibration costs nothing.
 # - **Rain:** HistGB, seasonal calibration, hybrid rule at α = 1e-5: F1 0.942, precision 0.963, recall 0.923,
 #   0.002 false episodes per stream-day. Extra Trees is close (0.932).
 # - **Union with the unsupervised detector** (not eligible in this selection): at α_u = 1e-6 it changes T by
-#   +0.001 F1, RH by −0.001 and costs rain 0.036.
-# - **Unsupervised detector alone:** F1 0.29 (T), 0.27 (RH), 0.43 (rain). It raises few false episodes
-#   (0.0002–0.027 per stream-day) but its precision on attacked replays is low (0.31–0.50).
-# - **Isolation Forest is unusable:** F1 0.008–0.05. It judges each feature row on its own and cannot tell an
+#   +0.001 F1, RH by −0.001 and costs rain 0.032.
+# - **Unsupervised detector alone:** F1 0.29 (T), 0.28 (RH), 0.52 (rain). It raises few false episodes
+#   (0.0002–0.043 per stream-day) but its precision on attacked replays is low (0.40–0.57).
+# - **Isolation Forest is unusable:** F1 0.007–0.05. It judges each feature row on its own and cannot tell an
 #   attacked value from rare but real weather.
 # - **The budget limits recall, not the model.** Allowing 0.1 false episodes per stream-day would raise the
-#   best F1 from 0.332 to 0.358 (T) and from 0.315 to 0.337 (RH). Rain is flat at 0.942 from 0.002 on: rain
+#   best F1 from 0.332 to 0.358 (T) and from 0.326 to 0.337 (RH). Rain is flat at 0.942 from 0.002 on: rain
 #   attacks are almost separable.
 
 # %% [markdown]
@@ -906,36 +906,36 @@ display(pd.DataFrame(rows).set_index("detector").rename_axis("RH false alerts pe
 # %% [markdown]
 # **Observations**
 #
-# - **Overall** (all variables, selected rule with the network check): F1 0.575, precision 0.794, recall
-#   0.450, 0.034 false episodes per stream-day, about 16 false episodes per day for the 465 streams.
-#   Without the network check: F1 0.332, recall 0.206.
+# - **Overall** (all variables, selected rule with the network check): F1 0.576, precision 0.781, recall
+#   0.457, 0.035 false episodes per stream-day, about 16 false episodes per day for the 465 streams.
+#   Without the network check: F1 0.340, recall 0.214.
 # - **Network bias** holds 75 % of all attacked points (285,532 of 378,168). The selected rule finds 40 % of
-#   them, against 7.5 % without the network check. 7 of the 13 network-bias windows get an alert, but in 6 of
+#   them, against 7.9 % without the network check. 8 of the 13 network-bias windows get an alert, but in 6 of
 #   those the nominal replay alerts in the same window too, so event recall says little here; the point
-#   recall carries the result: the 48-h −10 % RH event is 97 % found, the 6-h +10 % RH event 38 %, the 48-h
+#   recall carries the result: the 48-h −10 % RH event is 98 % found, the 6-h +10 % RH event 38 %, the 48-h
 #   +10 % RH event 25 %, and the small biases nothing.
-# - **Without network bias** the station detector alone scores F1 0.694 (precision 0.81, recall 0.61). The
-#   selected rule shows a lower precision on that subset (0.56) only because the network check's alerts during
+# - **Without network bias** the station detector alone scores F1 0.693 (precision 0.77, recall 0.63). The
+#   selected rule shows a lower precision on that subset (0.55) only because the network check's alerts during
 #   network-bias attacks stay counted as false while their hits are removed.
 # - **Found well** (event recall ≥ 0.9, point recall ≥ 0.65): stuck, offset, noise, invalid_range, gain,
 #   cycle_shaped, intermittent_offset, rain_inject. Offsets and noise are flagged from the first step (median
 #   delay 0); stuck values after a median 20 min, once the value has visibly stopped moving.
-# - **Patches** (multi_offset): all 11 events are found, 54 % of their points; the unsupervised detector alone
-#   finds 63 %.
-# - **Slow attacks are found late:** median delay 168 min for flatline (point recall 0.34), 110 min for the
+# - **Patches** (multi_offset): all 11 events are found, 57 % of their points; the unsupervised detector alone
+#   finds 66 %.
+# - **Slow attacks are found late:** median delay 175 min for flatline (point recall 0.34), 110 min for the
 #   replay, 80 min for drift. Spikes are flagged in the same step when found (64 % of events).
 # - **Rain:** scale and suppress events are found in 69 % and 77 % of cases (point recall 0.81 and 0.80),
 #   within 10–13 min.
 # - **Anatomy** (validation-01): the −0.5 °C offset on T is flagged from the first step to the last. The
 #   −1 °C drift over 1 h crosses α only after 45 min (its last 15 minutes). The −4 °C patch on 5 stations
 #   alarms at once, on 68 % of its points.
-# - **False alerts on attacked replays.** RH: 80 % are network-check alarms. T: 45 % are background alarms
+# - **False alerts on attacked replays.** RH: 72 % are network-check alarms. T: 45 % are background alarms
 #   with nothing attacked nearby, 19 % fall on stations within 3 km of an attack, 17 % are network-check
 #   alarms and 10 % fall on the attacked station within 24 h after the attack. For the unsupervised detector
-#   58–67 % come from stations near an attack: it cannot separate the culprit from its neighbours.
+#   52–63 % come from stations near an attack: it cannot separate the culprit from its neighbours.
 # - **One impossible value.** While one station reports RH + 110 %, RH false alerts at stations more than
-#   3 km away rise 1.8 times for the unsupervised detector (1.3 vs 0.73 per 5-min step) and 3.5 times for the
-#   selected rule, from a much lower base (0.34 vs 0.10). Robust kriging keeps the impossible value out of
+#   3 km away rise 2.1 times for the unsupervised detector (1.6 vs 0.78 per 5-min step) and 3.7 times for the
+#   selected rule, from a much lower base (0.55 vs 0.15). Robust kriging keeps the impossible value out of
 #   the other stations' predictions; what remains comes through the disc scan and the 6-NN median.
 
 # %% [markdown]
@@ -1053,7 +1053,7 @@ plt.show()
 #   first at the patch edge.
 # - **Network bias:** event recall stays at the chance rate up to 1 °C. At 2 °C every event is found (chance
 #   0.55) and 23 % of the points.
-# - **RH offsets:** 50 % of events at 2 %, 70 % at 4 %, 89 % at 6 %, 67–92 % from 8 % on. The curve is not
+# - **RH offsets:** 50 % of events at 2 %, 60 % at 4 %, 89 % at 6 %, 70–92 % from 8 % on. The curve is not
 #   monotonic because large offsets are clipped at saturation (+15 % on a station at 95 % changes it by only
 #   5 %), and each cell has only 9–12 events (about ±15 % sampling error).
 # - **Where the selected rule is blind:** single-station T offsets below about 0.5 °C, spikes below 1 °C,
@@ -1148,28 +1148,28 @@ else:
 # %% [markdown]
 # **Observations**
 #
-# - **Freeze:** 27 files (reference, 9 models, calibration tails, selection, config and the pipeline modules)
+# - **Freeze:** 28 files (reference, 9 models, calibration tails, selection, config and the pipeline modules)
 #   were hashed; the test stage checked them before running.
 # - **Live = batch:** on 255 compared snapshots the alerts are identical; the largest feature difference is
-#   7.6e-6 (float32 rounding in z_noise). One snapshot (155 stations × 3 variables) takes 1.17 s median,
-#   1.37 s at the 95th percentile, 2.3 s at most: under 1 % of the 5-min interval. The Layer 4 hand-off shows
+#   7.6e-6 (float32 rounding in z_noise). One snapshot (155 stations × 3 variables) takes 1.08 s median,
+#   1.12 s at the 95th percentile, 1.8 s at most: under 1 % of the 5-min interval. The Layer 4 hand-off shows
 #   the evidence behind an alert (here spatial: disc scan 6.7, kriging residual 2.8).
 # - **Memory** (fresh process): 0.78 GB after loading models, reference and tails, 1.3 GB at peak. Only the
 #   upper 1 % of each calibration tail is kept (alerts only need p ≤ 0.01), 5 MB.
-# - **2024 test, run once:** overall F1 0.513, precision 0.763, recall 0.386, 0.034 false episodes per
-#   stream-day (validation 0.575 / 0.794 / 0.450 / 0.034). 85 % of the 437 attacks get an alert while they run.
+# - **2024 test, run once:** overall F1 0.513, precision 0.760, recall 0.387, 0.033 false episodes per
+#   stream-day (validation 0.576 / 0.781 / 0.457 / 0.035). 86 % of the 437 attacks get an alert while they run.
 # - **Network bias** holds 86 % of the attacked points (1.13 million); 33 % of them are found (validation 40 %).
 #   Without the network check, 2.7 %.
-# - **Without network bias** the station detector scores F1 0.779, precision 0.86, recall 0.71, above
-#   validation (0.694): the detector carries over to a new year and to test amplitudes never trained on.
+# - **Without network bias** the station detector scores F1 0.777, precision 0.84, recall 0.72, above
+#   validation (0.693): the detector carries over to a new year and to test amplitudes never trained on.
 #   Rain: F1 0.919, precision 0.971 (validation 0.942 / 0.963).
-# - **RH false alarms exceed the budget on 2024:** 0.066 false episodes per stream-day against 0.05
-#   (validation 0.051). The station detector gives 0.043 and the network check 0.024 (8 false alarms in
+# - **RH false alarms exceed the budget on 2024:** 0.064 false episodes per stream-day against 0.05
+#   (validation 0.055). The station detector gives 0.041 and the network check 0.024 (8 false alarms in
 #   338 days). T stays inside (0.034) and rain far inside (0.001).
 # - **Per family on 2024:** rain_suppress and rain_scale are worse (event recall 0.54 / 0.65, point recall
-#   0.60 / 0.44, against 0.80 / 0.81 on validation); drift is found later (median 275 min against 80), and
+#   0.60 / 0.44, against 0.80 / 0.81 on validation); drift is found later (median 260 min against 80), and
 #   offsets drop to 0.83 event recall (the test sizes include ±0.75, near the evasion limit). Flatline is
-#   found sooner (58 min against 168), and point recall improves for spike, noise, gain, multi_offset and
+#   found sooner (60 min against 175), and point recall improves for spike, noise, gain, multi_offset and
 #   cycle_shaped.
 # - **Counting:** point-adjusted F1 (any alert inside an attack counts the whole attack) is 0.858 against the
 #   strict 0.513; it is shown only for comparison with the literature.
@@ -1178,15 +1178,15 @@ else:
 # ## 14 · Conclusions and limitations
 #
 # **What works.** A supervised model per variable on causal 5-minute features, calibrated into p-values on
-# clean data and frozen before the test, finds 85 % of the 2024 attacks while they run, with a median delay
-# of 5 minutes and 0.034 false episodes per stream-day. Without network bias it reaches F1 0.78 on 2024,
+# clean data and frozen before the test, finds 86 % of the 2024 attacks while they run, with a median delay
+# of 5 minutes and 0.033 false episodes per stream-day. Without network bias it reaches F1 0.78 on 2024,
 # higher than on validation, with test sizes never trained on. Rain attacks are almost separable (F1 0.92).
 # The independent GeoSphere reference raises network-bias recall from 3 % to 33 %. The live scorer gives
-# the batch result exactly, at about 1.2 s per 5-minute tick for all 155 stations on a laptop CPU.
+# the batch result exactly, at about 1.1 s per 5-minute tick for all 155 stations on a laptop CPU.
 #
 # **Limitations.**
 #
-# - **RH false alarms** are over budget on 2024 (0.066 against 0.05), a third of it from the network check.
+# - **RH false alarms** are over budget on 2024 (0.064 against 0.05), more than a third of it from the network check.
 #   Recalibrating on recent data (no retraining) is the first remedy.
 # - **Small attacks pass:** single-station T offsets below about 0.5 °C, spikes below 1 °C, RH offsets below
 #   about 4 %, and network-wide shifts of 1 °C or less (section 12).
