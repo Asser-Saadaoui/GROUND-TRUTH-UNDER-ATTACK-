@@ -94,3 +94,15 @@ def test_symlinked_private_material_is_rejected(tmp_path):
     link.symlink_to(actual)
     with pytest.raises(ValueError, match="symlink"):
         read_private(link)
+
+
+def test_container_broker_host_is_in_certificate_manifest_and_listener(tmp_path):
+    root = setup_local(tmp_path / "local", PASSWORD, broker_host="broker")
+    server = x509.load_pem_x509_certificate((root / "tls/server.pem").read_bytes())
+    names = server.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
+    assert names == ["localhost", "broker"]
+    assert load_manifest(root)["host"] == "broker"
+    config = (root / "mosquitto.conf").read_text()
+    assert "listener 8883 0.0.0.0" in config and "allow_anonymous false" in config and "require_certificate true" in config
+    with pytest.raises(ValueError):
+        setup_local(tmp_path / "other", PASSWORD, broker_host="broker\nlistener 1883")

@@ -287,3 +287,24 @@
 [2026-12-09 13:56:50] select: start
 [2026-12-09 13:57:33] select: validation-01.npz done
 [2026-12-09 13:58:14] select: validation-03.npz done
+[2026-12-09 13:58:55] select: validation-05.npz done
+[2026-12-09 13:59:34] select: validation-07.npz done
+[2026-12-09 14:00:12] select: validation-09.npz done
+[2026-12-09 14:00:51] select: validation-11.npz done
+[2026-12-09 14:01:28] select: validation-13.npz done
+[2026-12-09 14:02:05] select: validation-15.npz done
+[2026-12-09 14:02:41] select: validation-17.npz done
+[2026-12-09 14:03:15] select: validation-19.npz done
+[2026-12-09 14:03:51] select: validation-21.npz done
+[2026-12-09 14:04:27] select: validation-23.npz done
+[2026-12-09 14:05:02] select: validation-25.npz done
+[2026-12-09 14:05:02] select: done in 491 s
+[2026-12-09 14:05:02] validation_report: start
+[2026-12-09 14:07:45] validation_report: done in 163 s
+[2026-12-09 14:07:45] lofo: start
+[2026-12-09 14:09:16] lofo: T without offset: point recall 0.836 -> 0.834 (with unsupervised 0.917)
+[2026-12-09 14:10:40] lofo: T without drift: point recall 0.705 -> 0.703 (with unsupervised 0.703)
+[2026-12-09 14:12:03] lofo: T without spike: point recall 0.750 -> 0.750 (with unsupervised 0.750)
+[2026-12-09 14:13:22] lofo: T without noise: point recall 0.994 -> 0.481 (with unsupervised 0.487)
+[2026-12-09 14:14:41] lofo: T without flatline: point recall 0.560 -> 0.519 (with unsupervised 0.519)
+[2026-12-09 14:15:53] lofo: T without stuck: point recall 0.978 -> 0.942 (with unsupervised 0.954)

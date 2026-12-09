@@ -154,7 +154,11 @@ the audit trail (`python -m dashboard.app`, see [Quick start](#quick-start)).
 
 ## Quick start
 
-Requirements: Python 3.14. The full walkthrough, with every output explained, is the
+**Live demo with Docker only:** `docker compose up -d`, then open http://127.0.0.1:8000. Broker,
+signing stations, Layer 1 receiver, the 155-station replay and the dashboard start together; see
+[docs/docker.md](docs/docker.md).
+
+Requirements for the native setup: Python 3.14. The full walkthrough, with every output explained, is the
 **[jury guide](docs/jury-guide.md)**.
 
 ```bash

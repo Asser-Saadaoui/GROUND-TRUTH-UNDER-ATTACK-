@@ -1,4 +1,4 @@
-# Live demo in one command: docker compose up   (then open http://127.0.0.1:8000)
+# Live demo in one command: docker compose up   (then open http://127.0.0.1:8000, or DASHBOARD_PORT)
 # Data pack: ./dist/demo-pack.tar.gz if present, else DEMO_PACK_URL; DEMO_PACK_SHA256 must match (see docs/docker.md).
 name: ground-truth-demo
 
@@ -62,7 +62,7 @@ services:
     environment:
       CIS_RELEASE_TOKEN: ${CIS_RELEASE_TOKEN:-}
     volumes: [out:/out]
-    ports: ["127.0.0.1:8000:8000"]
+    ports: ["127.0.0.1:${DASHBOARD_PORT:-8000}:8000"]
     depends_on: {replay: {condition: service_completed_successfully}}
     restart: unless-stopped
 

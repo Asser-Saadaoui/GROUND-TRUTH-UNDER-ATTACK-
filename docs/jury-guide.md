@@ -31,6 +31,10 @@ Austria stations, which catches a shift applied to every station at once. Design
 
 ## What you need
 
+**Shortcut:** with only Docker installed, `docker compose up -d` runs the live demo (MQTT broker, signing
+stations, Layer 1 receiver, the four layers on 12 h of real data, and the dashboard). See
+[docker.md](docker.md). The steps below are the full native walkthrough.
+
 | | Tested with |
 |---|---|
 | OS | Linux. Layers 1–2 also have Windows instructions (`docs/windows-*.md`) |
