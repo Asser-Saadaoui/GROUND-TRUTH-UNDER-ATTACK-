@@ -192,6 +192,17 @@ python -m scripts.demo_end_to_end                                   # all four l
 python -m dashboard.app --db local/demo-audit-log.sqlite3           # http://127.0.0.1:8000
 ```
 
+**Attack lab**: a separate console for launching attacks live and watching which layer catches them.
+
+```bash
+python -m scripts.attack_lab                                        # runner + console on http://127.0.0.1:8001 (Ctrl+C stops)
+python -m dashboard.app --db local/attack-lab.sqlite3               # optional: the analyst dashboard on the same run
+```
+
+With no data it runs on synthetic weather with a stand-in Layer 3 (neighbour z-score), and the console says
+so. With the data and frozen detector, `--source wegenernet` runs the real Layer 3. Layers 1 and 4 are the
+production code in both modes.
+
 The figures in this README are drawn from the saved results in `reports/` and need no data:
 
 ```bash
