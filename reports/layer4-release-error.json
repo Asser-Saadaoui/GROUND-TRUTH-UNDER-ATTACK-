@@ -1,0 +1,77 @@
+{
+  "data": "2024 test, 26 episodes, frozen detector rule and chosen Layer 4 rule; error = |released - true|, withheld values release nothing",
+  "by_variable": {
+    "T": {
+      "attacked_points": 350491,
+      "mean_injected_abs_error": 1.3780412384248877,
+      "mean_released_abs_error": 0.6307026598383464,
+      "share_of_injected_error_removed": 0.5423194587708822,
+      "attacked_points_released_raw": 0.6267093876875584,
+      "attacked_points_imputed": 0.13000619131447028,
+      "attacked_points_withheld": 0.24328442099797143,
+      "imputation_abs_error_on_attacked_points": 0.3979214216740552,
+      "nominal_points_not_released_raw": 0.006569991736956195,
+      "imputation_abs_error_on_nominal_points": 0.31793868367290595
+    },
+    "T, without network-wide bias": {
+      "attacked_points": 88231,
+      "mean_injected_abs_error": 2.027417318562433,
+      "mean_released_abs_error": 0.4793666593114937,
+      "share_of_injected_error_removed": 0.7635579735249598,
+      "attacked_points_released_raw": 0.2545930568621006,
+      "attacked_points_imputed": 0.4886264464870624,
+      "attacked_points_withheld": 0.256780496650837,
+      "imputation_abs_error_on_attacked_points": 0.34484788530455557,
+      "nominal_points_not_released_raw": 0.006569991736956195,
+      "imputation_abs_error_on_nominal_points": 0.31793868367290595
+    },
+    "RH": {
+      "attacked_points": 957915,
+      "mean_injected_abs_error": 6.837435709367806,
+      "mean_released_abs_error": 2.518739140257788,
+      "share_of_injected_error_removed": 0.6316251812346954,
+      "attacked_points_released_raw": 0.5148337796151016,
+      "attacked_points_imputed": 0.07729391438697587,
+      "attacked_points_withheld": 0.40787230599792257,
+      "imputation_abs_error_on_attacked_points": 3.0757822181080416,
+      "nominal_points_not_released_raw": 0.011113190286094478,
+      "imputation_abs_error_on_nominal_points": 2.8063724740069693
+    },
+    "RH, without network-wide bias": {
+      "attacked_points": 87908,
+      "mean_injected_abs_error": 16.49366695197323,
+      "mean_released_abs_error": 1.1544480853851646,
+      "share_of_injected_error_removed": 0.9300065844213586,
+      "attacked_points_released_raw": 0.056183737543795784,
+      "attacked_points_imputed": 0.5004208945715976,
+      "attacked_points_withheld": 0.44339536788460665,
+      "imputation_abs_error_on_attacked_points": 1.9842903491179305,
+      "nominal_points_not_released_raw": 0.011113190286094478,
+      "imputation_abs_error_on_nominal_points": 2.8063724740069693
+    },
+    "rain": {
+      "attacked_points": 7848,
+      "mean_injected_abs_error": 0.17942149382726374,
+      "mean_released_abs_error": 0.018047757374614507,
+      "share_of_injected_error_removed": 0.8994113972098025,
+      "attacked_points_released_raw": 0.08741080530071356,
+      "attacked_points_imputed": 0.9106778797145769,
+      "attacked_points_withheld": 0.00191131498470948,
+      "imputation_abs_error_on_attacked_points": 0.006349910801734994,
+      "nominal_points_not_released_raw": 0.006242823492799347,
+      "imputation_abs_error_on_nominal_points": 0.00328742583020224
+    },
+    "rain, without network-wide bias": {
+      "attacked_points": 7848,
+      "mean_injected_abs_error": 0.17942149382726374,
+      "mean_released_abs_error": 0.018047757374614507,
+      "share_of_injected_error_removed": 0.8994113972098025,
+      "attacked_points_released_raw": 0.08741080530071356,
+      "attacked_points_imputed": 0.9106778797145769,
+      "attacked_points_withheld": 0.00191131498470948,
+      "imputation_abs_error_on_attacked_points": 0.006349910801734994,
+      "nominal_points_not_released_raw": 0.006242823492799347,
+      "imputation_abs_error_on_nominal_points": 0.00328742583020224
+    }
+  }
+}

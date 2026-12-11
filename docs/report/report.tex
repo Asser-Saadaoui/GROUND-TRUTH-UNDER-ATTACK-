@@ -2,396 +2,737 @@
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{amsmath}
+\usepackage{amssymb}
 \usepackage{array}
 \usepackage{url}
+\usepackage{xcolor}
 \usepackage{tikz}
-\usetikzlibrary{positioning,arrows.meta}
-\usepackage[hidelinks,pdfauthor={},pdfcreator={},pdftitle={Ground Truth Under Attack: Defending In-Situ Earth-Observation Data Against Valid-Signature False-Data Injection}]{hyperref}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\usepackage[hidelinks,pdfauthor={},pdfcreator={},pdftitle={Ground Truth Under Attack: Detecting Valid-Signature False-Data Injection in a 155-Station In-Situ Network}]{hyperref}
 \usepackage{cite}
 \usepackage{balance}
+\usepackage{float}
 
-\graphicspath{{./}{../../core/docs/figures/}}
 \newcommand{\code}[1]{\texttt{\small #1}}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.85}
+\renewcommand{\dbltopfraction}{0.9}
+\renewcommand{\dblfloatpagefraction}{0.85}
+\setcounter{topnumber}{3}
+\setcounter{dbltopnumber}{2}
+\setcounter{totalnumber}{5}
+\definecolor{boxblue}{HTML}{EAF2FC}
+\definecolor{boxline}{HTML}{2A78D6}
 
+\raggedbottom
 \begin{document}
 
-\title{Ground Truth Under Attack: Defending In-Situ Earth-Observation Data Against Valid-Signature False-Data Injection}
+\title{Ground Truth Under Attack: Detecting Valid-Signature False-Data Injection in a 155-Station In-Situ Network}
 
-\author{\IEEEauthorblockN{Anonymous Phase~1 Submission}
-\IEEEauthorblockA{TSYP14 Technical Challenge, Track~2: False-Data Injection}}
+\author{\IEEEauthorblockN{TSYP14 Technical Challenge, Track~2: False-Data Injection}}
 
 \maketitle
 
 \begin{abstract}
-A digital signature proves who sent a sensor reading, not that the reading is true. We present a four-layer
-defensive prototype for the in-situ sensing segment of the Earth-observation chain. Layer~1 makes in-transit
-and stored-record tampering, replay, deletion and unknown senders deterministically visible with Ed25519
-signatures, per-stream sequence numbers and hash chains over mutual-TLS MQTT. Layers~2 and~3 address the
-harder case of correctly signed false values: each reading is compared with its own past, two disjoint rings
-of neighbours and physical rules, and an Extra Trees classifier per variable turns 37 causal features into a
-calibrated p-value and an alert. Layer~4 converts provenance verdicts and alerts into a trust state per
-sensor, withholds or imputes suspicious values, and logs every decision in a hash-chained audit trail. On a
-full year of real WegenerNet data (2024) with 12 attack families, the frozen detector raises at least one alert on 79--82\,\%
-of attacks, while flagging 32--35\,\% of the individual manipulated readings, with 57--60\,\% precision and
-0.013 false-alert episodes per stream-day; it doubles F1 over a rule ensemble built from the same signals. A live 30-minute tick for 486
-streams takes 0.2\,s on a 2-core CPU with 0.85\,GB peak memory; Ed25519 provenance adds 104 bytes per
-record.
+A digital signature proves who sent a sensor reading, not that the reading is true. We present an end-to-end,
+four-layer prototype that defends the in-situ sensing segment of the Earth-observation chain. Layer~1 makes
+tampering, replay, deletion and unknown senders deterministically visible with Ed25519 signatures, sequence
+numbers and hash chains over mutual-TLS MQTT. Layers~2 and~3 address correctly signed false values: every
+5~minutes, each of 155 WegenerNet stations (virtual stations on a real 100\,m station-based grid) is compared
+with its own past, with the whole network through leave-one-out kriging and a disc scan, with physics, and with
+five independent GeoSphere Austria stations. A supervised model per variable turns 47 causal features into a
+calibrated p-value. Layer~4 turns alerts and provenance verdicts into a trust state per station, withholds or
+imputes suspicious values and logs every decision in a hash-chained audit trail. Trained on 2022 and frozen on
+2023, the detector was run once on 2024 against 437 attacks of 17 families, mostly with sizes never trained on.
+It caught 86\,\% of the attacks while they ran (median delay 5\,min), with point precision 76\,\%, point F1
+0.51 (3.1$\times$ the F1 of statistical thresholds) and 0.033 false-alarm episodes per stream-day. Layer~4
+quarantined 64\,\% of attacked stations during the attack at 0.07 false quarantines per station-month, and
+removed 54--90\,\% of the error the attackers injected from the released data (76--93\,\% for attacks on
+individual stations), while releasing 99\,\% of clean values unchanged. One live tick for all 465 streams takes
+0.5\,s on a laptop CPU.
 \end{abstract}
 
 \begin{IEEEkeywords}
-false-data injection, data provenance, anomaly detection, in-situ sensing, Earth observation, Ed25519
+false-data injection, data provenance, anomaly detection, kriging, in-situ sensing, Earth observation, Ed25519
 \end{IEEEkeywords}
 
 \section{Introduction and Segment Analysis}
-
-Ground stations measuring temperature, relative humidity and precipitation feed frost and drought alerts,
-irrigation, parametric insurance and the validation of satellite products. A corrupted observation does not
-crash the pipeline: it flows on as a plausible number. Stations are physically exposed, run on low-cost
-hardware and are often reached over shared networks, which makes both failure modes of the challenge
+Ground stations measuring temperature (T), relative humidity (RH) and precipitation feed frost and drought
+alerts, irrigation, parametric insurance and the validation of satellite products. A corrupted observation
+does not crash the pipeline: it flows on as a plausible number. Stations are physically exposed, run on
+low-cost hardware and are often reached over shared networks, which makes both failure modes of the challenge
 realistic: false-data injection and silent failure.
 
 We defend the \emph{in-situ sensing} segment (Track~2) on two axes. \emph{Provenance} establishes who sent a
 record and that it was not altered, replayed or dropped. \emph{Plausibility} establishes whether a correctly
-signed value is consistent with history, neighbours and physics. Neither is sufficient alone: a compromised
-or physically spoofed sensor produces perfectly valid signatures.
+signed value agrees with history, neighbours, physics and an independent operator. Neither is sufficient
+alone: a compromised or physically spoofed sensor produces perfectly valid signatures.
 
-Our contributions are: (i)~a threat model separating network/storage attackers from valid-signature
-attackers, with an attack taxonomy mapped to the layer expected to catch each family; (ii)~a software
-trust anchor with fail-closed verification; (iii)~a causal, calibrated detector evaluated under a strict
-chronological protocol with attack families withheld from training; (iv)~a response layer that prevents
-suspicious values from reaching the analyst; and (v)~latency, memory and security-overhead measurements on
-a laptop CPU.
+\subsection{What changed since Phase 1}
+Phase~1 left three open points: the detector ran on half-hourly data, it was blind to a network-wide bias, and
+the layers were not yet run together on real data. Table~\ref{tab:phases} summarises the Phase~2 answers.
+Phase~1 and Phase~2 figures are not directly comparable: the data rate, the attack set and the test year
+changed.
+
+\begin{table}[H]
+\caption{Phase 1 versus Phase 2}
+\label{tab:phases}
+\centering\footnotesize
+\begin{tabular}{@{}P{0.15\columnwidth}P{0.33\columnwidth}P{0.42\columnwidth}@{}}
+\toprule
+ & Phase 1 & Phase 2 \\
+\midrule
+Data & 30-min grid, 162 sites, 2023--24 & 5-min grid, 155 stations, 2022--24, plus 5 GeoSphere stations \\
+Detector & 37 features, Extra Trees & 47 features (kriging, disc scan, T--RH physics); Extra Trees or gradient boosting per variable \\
+Attacks & 12 families & 17 families, mostly unseen sizes in test \\
+Network bias & not detectable & network check against an independent operator \\
+Protocol & 2023 train, 2024 test & 2022 train, 2023 calibrate/select, 2024 test once, hash-frozen \\
+Layer 4 & 30-min ticks, simulated thresholds & 5-min ticks, thresholds measured on the detector's own alerts; error reaching users measured; anchored audit log; restart store \\
+Prototype & separate components & four layers on real 2024 data, analyst dashboard \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Our contributions are: (i) a threat model separating network/storage attackers from valid-signature attackers,
+with 24 attack families (17 on values, 7 on records) mapped to the layer that must catch them; (ii) a software
+trust anchor with fail-closed verification; (iii) a causal, calibrated detector that combines
+learned-covariance kriging, a spatial scan and a cross-operator reference, evaluated under a strict
+chronological protocol; (iv) a response layer whose thresholds are measured, not assumed, and whose effect is
+measured as the error that still reaches users; and (v) an end-to-end prototype with latency, memory and
+security-overhead measurements on a laptop CPU.
 
 \section{Related Work}
-
 False-data injection was formalised for power-grid state estimation, where Liu \emph{et al.} showed that an
-attacker who knows the system model can inject errors that pass residual-based bad-data checks~\cite{liu-fdi}.
-Our setting differs: there is no physical model linking stations, so consistency must be learned from
-history and neighbours. Meteorological networks have long used temporal, range and spatial quality-control
-tests, such as the spatial regression test of Hubbard \emph{et al.}~\cite{hubbard-qc}; these target sensor
-faults, not an adversary who can shape the error. We reuse such tests as features and learn how they combine.
-Unsupervised detectors such as Isolation Forest~\cite{iforest} and forecasting models are surveyed
-in~\cite{chandola}; in our comparison they react to rare weather and recall few attacks under a strict
-false-alarm budget. Our calibration (Eq.~\ref{eq:p}) is a conformal p-value~\cite{vovk}, which makes the
-alert threshold a controlled tail probability on clean data. Finally, we report point metrics without point
-adjustment, which is known to overstate time-series anomaly detection~\cite{kim-pa}.
+attacker who knows the system model can pass residual-based bad-data checks~\cite{liu2009}. Our setting has
+no physical model linking stations, so consistency must be learned from data. Meteorological networks use
+temporal, range and spatial quality-control tests~\cite{hubbard2005}; these target faults, not an adversary
+who shapes the error. We reuse such tests as features. Our spatial residual is the leave-one-out prediction
+error of ordinary kriging~\cite{cressie}, and our patch detector is a generalised-likelihood version of the
+spatial scan statistic~\cite{kulldorff}. Unsupervised detectors such as Isolation Forest~\cite{iforest} are
+surveyed in~\cite{chandola}; under a strict false-alarm budget they react to rare weather. Scores are turned
+into conformal p-values~\cite{vovk}, and we report point metrics without point adjustment, which is known to
+overstate time-series anomaly detection~\cite{kim2022}.
 
 \section{Threat Model}
-
 \subsection{Assets and trust boundaries}
 Protected assets are measurement values, sensor identities and credentials, freshness and order, processing
 evidence and detector inputs, and security decisions. Trusted components are the verifier host, the
 provisioned key registry, local policy and state, and the configured trust roots. The trust anchor is in
 software (encrypted Ed25519 keys, a local certificate authority, monotonic sequence state), which the
-challenge explicitly permits.
+challenge permits.
 
 \subsection{Attacker classes}
 \emph{Network/storage attacker} (no sensor key): modifies, replays, drops, reorders or forges records, or
-edits stored readings. Expected catch: Layer~1, deterministic.
+edits stored readings. Expected catch: Layer~1, deterministic (Table~\ref{tab:taxonomy}).
 
 \emph{Valid-signature attacker}: controls the reported values of chosen streams over a chosen interval
-(compromised sensor or credentials, physical spoofing). The attacker knows the current value, the causal past
-and training-period statistics, and may target one site, a neighbourhood of up to 6\,km, or several variables
-at once. The attacker cannot alter the evaluator's labels. Expected catch: Layers~2--3, statistical, with
-Layer~4 limiting damage.
+(compromised sensor or credentials, physical spoofing). The attacker may target one station, every station of
+a disc up to 6\,km, or the whole network, and may replay the station's own past weather. The attacker cannot
+alter the evaluator's labels or the independent GeoSphere feed. Expected catch: Layers~2--3, statistical,
+with Layer~4 limiting damage.
 
 Out of scope: a compromised verifier host, theft of all trust anchors, unlimited denial of service, and
 provable separation of every network fault from an attack.
 
-\begin{table}[t]
+\begin{table}[H]
 \caption{Attack taxonomy and expected catching layer}
 \label{tab:taxonomy}
-\centering
-\small
-\begin{tabular}{@{}>{\raggedright}p{0.19\columnwidth}>{\raggedright}p{0.47\columnwidth}>{\raggedright\arraybackslash}p{0.25\columnwidth}@{}}
+\centering\footnotesize
+\begin{tabular}{@{}P{0.18\columnwidth}P{0.46\columnwidth}P{0.25\columnwidth}@{}}
 \toprule
 Category & Families & Caught by \\
 \midrule
-A.~Value, valid signature & bias, drift, spike, noise, flatten, freeze, invalid range, rain scale/suppress/inject,
-daily-cycle pattern, mimicry, value replay, coordinated patch, multivariate T+RH, network-wide bias &
-L2/L3: temporal, spatial, physical, cross-source \\
-B.~Record in transit & tamper value, shift timestamp, replay, drop, reorder & L1: bad signature, replay, gap \\
-C.~Stored data & rewrite stored reading, unknown sensor & L1: bad signature, unknown sensor \\
+A. Value, valid signature (17) & offset, drift, spike, noise, flatline, stuck, gain, intermittent offset,
+cycle-shaped, realistic replay, multi-station offset (1.5--6\,km), network-wide bias, rain scale / suppress /
+inject, out of range, multivariate T+RH & L3: temporal, spatial, physical, cross-operator \\
+B. Record in transit (5) & tamper value, shift timestamp, replay, drop, reorder & L1: bad signature, replay, gap \\
+C. Stored data (2) & rewrite stored reading, unknown sensor & L1: bad signature, unknown sensor \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \section{Architecture and Trust Mechanism}
+Fig.~\ref{fig:arch} shows the pipeline. Layers exchange typed, immutable contracts with generated JSON schemas.
 
-\begin{figure}[t]
+\begin{figure}[H]
 \centering
-\begin{tikzpicture}[node distance=3.2mm, font=\scriptsize,
-  box/.style={draw, rounded corners=1pt, text width=0.80\columnwidth, minimum height=5mm, inner sep=1.5pt, align=center, fill=gray!8},
+\begin{tikzpicture}[node distance=3mm, font=\scriptsize,
+  box/.style={draw=boxline!70, rounded corners=1pt, text width=0.62\columnwidth, minimum height=5mm, inner sep=1.5pt, align=center, fill=boxblue},
   >={Stealth[length=1.6mm]}]
-\node[box, fill=white] (s) {Sensor: reading + signature + sequence + previous hash, over mutual TLS};
+\node[box, fill=white, draw=black!40] (s) {155 stations: reading + signature + sequence + previous hash, MQTT over mutual TLS};
 \node[box, below=of s] (l1) {\textbf{L1 Provenance}: signature, key registry, sequence, time, chain};
-\node[box, below=of l1] (l2) {\textbf{L2 Processing}: units, physics, UTC alignment, features};
-\node[box, below=of l2] (l3) {\textbf{L3 Detection}: 37 features $\rightarrow$ Extra Trees $\rightarrow$ p-value, alert};
-\node[box, below=of l3] (l4) {\textbf{L4 Trust \& Response}: state, release or impute, audit log};
+\node[box, below=of l1] (l2) {\textbf{L2 Processing}: units, physics, 5-min alignment, windows};
+\node[box, below=of l2] (l3) {\textbf{L3 Detection}: 47 features $\rightarrow$ model $\rightarrow$ p-value, alert; network check};
+\node[box, below=of l3] (l4) {\textbf{L4 Trust \& Response}: state, release / impute / withhold, audit log, dashboard};
+\node[draw=black!40, dashed, rounded corners=1pt, font=\tiny, align=center, left=3mm of l3, inner sep=1.5pt] (g) {GeoSphere\\5 stations};
 \draw[->] (s) -- (l1); \draw[->] (l1) -- node[right, font=\tiny]{valid} (l2); \draw[->] (l2) -- (l3); \draw[->] (l3) -- (l4);
-\draw[->, dashed] (l1.east) -- ++(2.5mm,0) |- node[pos=0.25, right, font=\tiny, align=left]{every\\verdict} (l4.east);
+\draw[->, dashed] (g) -- (l3);
+\draw[->, dashed] (l1.east) -- ++(3mm,0) |- node[pos=0.25, right, font=\tiny, align=left]{every\\verdict} (l4.east);
 \end{tikzpicture}
-\caption{The four layers run in one Python process on a laptop. Every Layer~1 verdict, including rejections,
-also reaches Layer~4, so failures are never silent.}
+\caption{The four layers. Every Layer~1 verdict, rejections included, also reaches Layer~4.}
 \label{fig:arch}
 \end{figure}
 
-Fig.~\ref{fig:arch} shows the pipeline. Layers exchange typed, immutable contracts with generated JSON
-schemas.
-
 \subsection{Layer 1: provenance}
-Each sensor holds its own Ed25519~\cite{ed25519} key, encrypted at rest. A reading is encoded in canonical CBOR with a
-per-stream sequence number and the hash of the previous record, then signed. The signer commits sequence
-allocation, chain advance and the exact signed bytes atomically to a durable outbox \emph{before}
-publishing, so a crash never reuses a sequence number. Transport is MQTT~v5 over mutual TLS only, with
-per-sensor topic ACLs; transport security is independent of the signature. A persistent verifier checks the
-signature, key-registry entry (enrolment, rotation, revocation), sequence, time window and chain, and
-returns an explicit status (\code{valid}, \code{bad\_signature}, \code{replay}, \code{gap},
-\code{chain\_anomaly}, \code{unknown\_sensor}, \code{malformed}). Authentication failure never advances
-state. A software anchor can be defeated by an administrator restoring an old database; no hardware
-anti-rollback is claimed.
+Each sensor holds its own Ed25519~\cite{ed25519,rfc8032} key, encrypted at rest. A reading is encoded in
+canonical CBOR~\cite{rfc8949} with a per-stream sequence number and the hash of the previous record, then
+signed. The signer commits sequence allocation, chain advance and the exact signed bytes atomically to a
+durable outbox \emph{before} publishing, so a crash never reuses a sequence number. Transport is
+MQTT~v5~\cite{mqtt5} over mutual TLS only, with per-sensor topic ACLs. A persistent verifier checks the
+signature, the key registry (enrolment, rotation, irreversible revocation), sequence, time window and chain,
+and returns an explicit status (\code{valid}, \code{bad\_signature}, \code{replay}, \code{gap},
+\code{chain\_anomaly}, \code{unknown\_sensor}, \code{revoked\_key}, \code{malformed}). Authentication failure never advances state. An optional
+bounded archive keeps exact signed bytes so that a receiver outage can be recovered by resending a sequence
+range, without re-signing. A 120\,s soak test with three sensors (1\,504 records) exercised an observer
+outage, a broker restart, a Layer~4 sink interruption, duplicate delivery and a signer reopen; sender and
+receiver heads matched and no work was left pending.
+
+\subsection{Layer 2: signal processing}
+Layer~2 closes each 5-minute interval with every Layer~1 verdict of that interval, including rejections, and
+builds one feature window per station. Only readings that Layer~1 verified as valid and that pass validation
+enter the statistics; the raw signed evidence is never modified. Units are checked against the source (K, \%,
+mm; \textdegree C/\textdegree F/K with absolute-zero limits for other temperature streams). Values outside the
+physical range are flagged, not dropped, so that Layer~3 still scores them.
+
+Each station keeps 24\,h of history per quantity. A missing or rejected reading leaves a gap that is never
+filled. Every temporal feature (5-min and 1-h change, 1-h and 6-h spread, 24-h mean, unchanged-run length) is
+computed only from complete windows, and a gap in time resets the history. Neighbour features use the six
+nearest stations in the same interval only. Two different readings for one station, quantity and interval are
+refused rather than averaged. Every feature records the signed observations it was computed from, and the
+window identifier is a SHA-256 hash of the whole window, so any number can be traced back to signed records.
+Windows are half-open UTC intervals computed in integer microseconds, data verified after the cut-off are
+excluded, and excluded records are returned with a reason instead of being discarded. Event time is kept apart
+from availability time, so no replay can use future data.
+
+Layer~3 receives, per interval, the validated value, the Layer~1 status and the quality flag of every station.
+A replay of the archive through Layers~1 and~2 gives the detector arrays bit-identical to those it was trained
+on (unit-tested).
+
+\subsection{Layer 3: detection}
+Every 5 minutes Layer~3 scores each station and variable from 47 causal features (\S V) with one model per
+variable, turns the score into a calibrated p-value and raises an alert when it falls below the rule's $\alpha$
+(\S VI). A network check compares the whole network with five GeoSphere stations of another operator. Alerts,
+p-values and the strongest features go to Layer~4 with each station's provenance status.
 
 \subsection{Layer 4: trust and response}
-Every 30 minutes each sensor is \emph{trusted}, \emph{suspicious} ($\geq 3$ alerted ticks in 6\,h) or
-\emph{quarantined} ($\geq 6$ in 12\,h, or $\geq 3$ provenance failures in 2\,h). Suspicious and quarantined
-values are imputed from the median of at least two trusted neighbours, or withheld. A single forged message
-never quarantines a sensor, since otherwise anyone could silence a sensor without its key; it is flagged,
-audited and never released. Provenance quarantine ends only by an analyst release recorded with name and
-reason. Thresholds were set by Monte-Carlo simulation on the detector's measured behaviour, assuming each attacked
-tick alerts independently with probability 0.33 (the measured reading recall): 0.072 false quarantines per
-sensor-month, while every simulated 24--48\,h attack is quarantined (median 8\,h). Real alerts cluster in
-time, so these figures are indicative. Decisions
-go to an append-only SQLite log with its own SHA-256 chain; triggers reject updates and deletions. A
-FastAPI dashboard shows states, raw versus released values and chain status.
+At every 5-minute tick each station is \emph{trusted}, \emph{suspicious} ($\geq 2$ alerted ticks in 3\,h) or
+\emph{quarantined} ($\geq 18$ in 24\,h, or $\geq 3$ provenance failures in 2\,h, or one failure in the same
+tick as a Layer~3 alert). A station leaves anomaly quarantine once its last 24\,h hold at most 6 alerts, which
+prevents flapping. A valid, unalerted reading of a trusted station is released raw. Otherwise its value is
+replaced by the median of at least two trusted, unalerted neighbours, or withheld. One forged message never
+quarantines a station, since otherwise anyone could silence a station without its key; it is flagged, audited
+and never released. Provenance quarantine ends only by an analyst release recorded with name and reason and
+signed with an HMAC under a release token shared with the engine, so a row written straight into the database
+cannot free a station. When the network check fires, the variable is withheld at every station while the alarm
+lasts, but the alarm is not counted against any station.
 
-\section{Signal Processing}
+Decisions go to an append-only SQLite log with its own SHA-256 chain; triggers reject updates and deletions.
+Because a chain stays consistent when its newest entries are deleted, every append also writes the head with an
+HMAC to an anchor file, which reveals truncation. An engine store saves the windows and quarantines after each
+tick, so a restart resumes them, and refuses to resume if the audit head no longer matches. A FastAPI dashboard
+(server-rendered, every page usable without JavaScript) shows the network state, a map, raw versus released
+values, every decision with its explanation and the Layer~3 evidence, the release form and the chain status
+(\S IX). It binds to localhost and requires a token for releases.
 
-Layer~2 uses only provenance-valid readings for statistics and never modifies raw signed evidence. It
-normalises units (\textdegree C/\textdegree F/K with absolute-zero limits), checks physical ranges, aligns
-readings to exact UTC windows with explicit missingness, and emits feature windows with rolling statistics,
-conditional spectral features (only when sampling supports them) and neighbour comparisons. Event time and
-availability time are kept separate so no replay can use future data.
+\section{Detection Features}
+The detector computes 47 features per station, variable and step (Table~\ref{tab:features}), each using only
+values up to time $t$ (unit-tested: changing a future value never changes an earlier feature). Rain is
+modelled as $\log(1+x)$. Residuals are divided by each station's nominal 99th percentile on 2022, so 1 means
+``as large as normal gets''.
 
-The detector computes 37 features per reading, each using only values up to time $t$ (unit-tested: changing
-a future value never changes an earlier feature). Rain is modelled as $\log(1+x)$; scales are robust
-($1.4826\cdot$MAD) per site and variable.
-\begin{itemize}
-\item \emph{Temporal (11)}: residual to a forecast $b\,x_{t-1}+(1-b)\,x_{t-48}$, residual to a per-site
-harmonic seasonal model, a two-sided CUSUM~\cite{cusum} that accumulates slow drifts, 3\,h and 24\,h median, MAD
-and standard deviation, and 3\,h slope.
-\item \emph{Spatial (14)}: residuals to a distance-weighted median of a \emph{near ring} (6 closest sites)
-and a disjoint \emph{wider ring} (19th--24th closest), with weights capped at 45\,\% so one attacked
-neighbour cannot dominate; neighbour spread, count and co-movement.
-\item \emph{Physical rules (4)}: range violation, rate of change, freeze run length (exempt for dry rain and
-saturated humidity) and variability ratio.
-\item \emph{Context (8)}: hour and day of year, rain occurrence and amount, value and quality flag.
-\end{itemize}
-The disjoint wider ring answers coordinated attacks that corrupt the near neighbours; CUSUM answers drifts
-that never produce a single large step.
-
-\section{Detector Design and Evaluation}
-
-\subsection{Model, calibration and alert rule}
-One Extra Trees~\cite{extratrees} classifier per variable (120 trees, depth $\leq 18$) learns which combinations of signals
-indicate manipulation; for example, a deviation from the past together with moving neighbours is weather,
-not an attack. It was the strongest of 11 candidates under the same false-alarm budget; GRU/TCN forecasters,
-a sequence autoencoder and Isolation Forest react to any unusual weather and recall few attacks under a strict
-budget. Training replays each 14-day episode clean and with four seeded attacked copies; a quarter of the
-clean samples are hard cases with large genuine neighbour residuals. Scores are calibrated on clean data as
-\begin{equation}
-p = \frac{1 + \#\{\text{clean scores} \geq s\}}{n + 1},
-\label{eq:p}
-\end{equation}
-so one budget applies to all variables. Per variable, an alert is raised when $p \leq \alpha$, directly or
-with two-of-three confirmation, choosing the best F1 subject to $\leq 0.05$ false-alert episodes per
-stream-day and $\geq 95\,\%$ coverage. The rule is then frozen together with the SHA-256 of every model file;
-the detector refuses to run if any file changes.
-
-\subsection{Data and protocol}
-We use WegenerNet Level~2 v8.0 (University of Graz, CC~BY~4.0)~\cite{wegenernet}, half-hourly 100\,m grid,
-Feldbach region, 2023--2024. A 1.5\,km sub-grid of cells clean for $\geq 95\,\%$ of training gives 162 sites
-$\times$ 3 variables $=$ 486 streams. Splits are strictly chronological: Jan--Aug 2023 training, Sep--Oct
-calibration, Nov--Dec rule selection, and 2024 for evaluation only. Metrics are strict point metrics without
-point adjustment, plus event detection (at least one alert during the attack).
-
-\subsection{Results}
-
-\begin{table}[t]
-\caption{Frozen detector on 2024 (two attack seeds)}
-\label{tab:results}
-\centering
-\small
-\setlength{\tabcolsep}{3.5pt}
-\begin{tabular}{@{}lccccc@{}}
+\begin{table}[H]
+\caption{The 47 features}
+\label{tab:features}
+\centering\footnotesize
+\begin{tabular}{@{}P{0.17\columnwidth}P{0.51\columnwidth}P{0.21\columnwidth}@{}}
 \toprule
- & Prec. & Rec. & F1 & Events & FA/sd \\
+Group (n) & Features & Question \\
 \midrule
-Seed 91000 & 57.1\,\% & 31.8\,\% & 0.408 & 79.2\,\% & 0.013 \\
-Seed 191000 & 59.6\,\% & 35.3\,\% & 0.443 & 82.2\,\% & 0.013 \\
-Rule ensemble & 31.8\,\% & 17--18\,\% & 0.22--0.23 & 51--55\,\% & 0.046 \\
+Temporal (10) & 5- and 30-min change, AR forecast residual, level vs previous 1\,h and 24\,h, 1-h spread, noise vs station and hour, unchanged-run length, station$\times$month$\times$hour climatology & Does it agree with its own past? \\
+Spatial (13) & kriging residual, its 1/6/24-h means and onset jump, 6-neighbour median and its 6-h mean, far reference, disc scan, neighbour change, own vs neighbour change, neighbour spread, gain ratio & Does it agree with the network? \\
+Network (2) & 5-min change and 24-h level shift of the area median & Did everyone move? \\
+Physics (3) & T--RH coupling over 30 and 60\,min, range excess & Is it physically possible? \\
+Rain (5) & log rain, neighbours' rain, 1-h rain vs neighbours, rain-without-cause and dry-among-wet cues & Is the rain consistent? \\
+Context (9) & value, wet, wet neighbours, RH, RH saturation, hour and day of year (sin, cos) & Under which weather? \\
+Quality (2) & quality flag of the station, share of flagged neighbours & Data quality \\
+Family (3) & unsupervised temporal, spatial, physics scores & Unsupervised summary \\
 \bottomrule
 \end{tabular}
-
-\vspace{2pt}
-\footnotesize Rec.: recall over attacked readings. Events: share of attacks with at least one alert.
-FA/sd: false-alert episodes per stream-day on clean 2024 (budget 0.05).
 \end{table}
 
-Table~\ref{tab:results} reports the results. Coverage is 100\,\%. The gap between attacks detected (about four
-in five) and readings flagged (about one in three) is expected: an alert early in an attack is enough to act on,
-but the readings before evidence accumulates, such as the first steps of a slow drift, are missed. The false-alarm rate corresponds to about
-one false episode per stream every 2.5 months, four times under the budget. Against a rule ensemble fusing
-the same temporal, spatial and physical scores with an Isolation Forest, the learned detector roughly doubles
-precision, recall and F1 and produces 3.5$\times$ fewer false alarms (Fig.~\ref{fig:vsrules}).
+\emph{Kriging.} Let $\Sigma$ be the covariance of offset-removed anomalies on 2022, with a small ridge.
+Ordinary kriging with unknown mean gives $Q=\Sigma^{-1}-\Sigma^{-1}\mathbf{1}\mathbf{1}^{\top}\Sigma^{-1}/
+(\mathbf{1}^{\top}\Sigma^{-1}\mathbf{1})$, and the leave-one-out residual of station $i$ is
+\begin{equation}
+r_i = (Qz)_i / Q_{ii},
+\label{eq:krig}
+\end{equation}
+i.e.\ $z_i$ minus its best linear prediction from all other stations (checked numerically in the tests). It is
+2--3$\times$ more sensitive than a 6-neighbour median. Since one impossible value would leak into every
+prediction, out-of-range values and stations with a standardised residual $|r_i|/s_i>8$ are removed from the
+others' predictions by a Schur-complement update.
 
-\begin{figure}[t]
+\emph{Disc scan.} For each of 463 discs $D$ (radius 1.5, 3 or 6\,km, $\geq 3$ stations), the statistic
+$S_D=\mathbf{1}_D^{\top}Qz/\sqrt{\mathbf{1}_D^{\top}Q\mathbf{1}_D}$ tests a common shift of the disc; a
+station's feature is the largest standardised $|S_D|$ among the discs that contain it. This targets
+coordinated attacks that move all near neighbours together (Fig.~\ref{fig:map}). When stations are missing,
+the neighbour statistics and the scan are rebuilt from the stations present, so a silenced station does not
+blind the others.
+
+\begin{figure}[H]
 \centering
-\includegraphics[width=\columnwidth]{fig_detector_vs_rules.pdf}
-\caption{Learned detector versus rule ensemble on the same signals (2024, seed 91000).}
-\label{fig:vsrules}
+\includegraphics[width=\columnwidth]{fig_attack_map.pdf}
+\caption{$+3$\,\textdegree C on every station within 3\,km (dashed), 2024 test. Left: injected shift. Right:
+$-\log_{10} p$ one hour later; circles: alerts.}
+\label{fig:map}
 \end{figure}
 
-Per family (Fig.~\ref{fig:families}), invalid range and freeze are always detected through the physical
-rules; noise and flatten (93--96\,\% of attacks), bias (85--93\,\%) and drift (78--93\,\%) are detected as
-events, though not every manipulated reading inside them.
+\emph{Other groups.} Temporal: 5- and 30-min changes, an autoregressive forecast residual, 1-h and 24-h level
+shifts, noise ratio against the station's hour, unchanged-run length (saturated RH and dry rain exempt), and a
+station$\times$month$\times$hour climatology. Spatial: a 6-neighbour median, a far reference ($>8$\,km) that a
+local patch cannot corrupt, 1/6/24-h means of the kriging residual (which accumulate slow drifts like a
+CUSUM~\cite{page} with fixed memory), neighbour change, spread and a gain ratio. Physics: range excess and the
+T--RH coupling $\Delta\mathrm{RH}-\beta\Delta T$ over 30 and 60\,min ($\beta\approx-3.4$\,\%/\textdegree C,
+$r\approx-0.8$). Rain cues: rain at a station whose neighbours are dry and whose RH is below 90\,\%, or the
+reverse. Context: hour, day of year, wetness, quality flags. Three unsupervised family scores (temporal,
+spatial, physics; components divided by their nominal 99.9th percentile) summarise the components and also
+serve as a baseline.
 
-\begin{figure}[t]
+\emph{Network check.} A network-wide bias moves every internal reference with it. We therefore predict the
+network median from five GeoSphere Austria TAWES stations~\cite{geosphere} (two inside the area, three within
+30\,km), their 1-h changes and calendar terms, by least squares on 2022 (residual s.d.\ 0.47\,\textdegree C and
+2.4\,\% RH). Let $m(t)$ be the median of all WegenerNet stations and $g(t)$ the design vector of the five
+GeoSphere values, their 1-h changes and seven calendar terms. Then
+\begin{equation}
+e(t)=m(t)-g(t)^{\top}\beta-b,\qquad s(t)=\max_{w\in\{1,6,24\,\mathrm{h}\}}\frac{|\bar e_w(t)|}{\sigma_w},
+\label{eq:net}
+\end{equation}
+where $b$ is the median residual over the 28 days before the scored block, $\bar e_w$ the mean of $e$ over the
+last $w$, and $\sigma_w$ its 2022 standard deviation. An alarm is raised when $s(t)$ exceeds 5.5 (T) or 5.0
+(RH), set for at most 0.01 false alarms per day on nominal 2023 data. A GeoSphere value is used from the first
+WegenerNet interval that ends at or after its time stamp, so the check is causal. Rain is not checked.
+
+\section{Detector Design and Protocol}
+\subsection{Models, calibration and alert rule}
+Extra Trees~\cite{geurts} (150 trees) and histogram gradient boosting (scikit-learn~\cite{sklearn}, after
+LightGBM~\cite{lightgbm}; 300 iterations) are trained per variable on 26 training episodes $\times$ 3 attack
+draws. Each episode contributes changed points, random clean points and clean points of \emph{innocent
+neighbours} within 3\,km of an attack, which kriging leakage would otherwise teach to alert. Scores are
+calibrated on clean data as
+\begin{equation}
+p = \frac{1+\#\{\text{clean scores} \geq s\}}{n+1},
+\label{eq:p}
+\end{equation}
+with a pooled, a seasonal or a rolling tail (the 28 days before the scored block, as an operator recalibrating
+every two weeks; it follows slow sensor drift, which RH shows: the WegenerNet--GeoSphere RH difference moved by
+$+1.2$\,\% from 2022 to 2023). An alert is raised when $p\leq\alpha$, directly or with 2-of-3 confirmation.
+For each variable, every model $\times$ tail $\times$ confirmation $\times$ $\alpha$ is scored on validation;
+feasible rules have at most 0.05 false episodes per stream-day (network alarms included) and score at least
+95\,\% of the eligible values (coverage), and the highest point F1 wins. The chosen rules are Extra Trees,
+seasonal, direct, $\alpha=3\cdot10^{-4}$ for T; gradient boosting, rolling, 2-of-3, $10^{-3}$ for RH; gradient
+boosting, seasonal, 2-of-3, $10^{-5}$ for rain. A \code{freeze} stage then hashes the selection and every file
+it depends on; the test stage refuses to run if any of them changed.
+
+\subsection{Data and splits}
+WegenerNet Level~2 v8.0 (University of Graz, CC~BY~4.0)~\cite{wegenernet} provides 5-minute 100\,m grids of the
+Feldbach region, Austria. One pixel every 1.5\,km whose quality flag is clean on at least half of 2022 gives
+155 stations over about 23$\times$15\,km, i.e.\ 465 streams. Fig.~\ref{fig:stations} shows them. Of 176
+candidate pixels, 155 pass the quality rule, and any threshold between 0.50 and 0.64 selects the same stations, so the choice is stable. Days without
+data are kept as empty rows, so the time axis stays regular and no feature is ever computed across a gap. Each
+interval is owned by its start time, while the source files are stamped with interval ends.
+
+Episodes last 14 days; the first 24\,h are history only. Training uses 2022 (26 episodes). 2023 is split into
+alternating two-week blocks: 13 for calibration tails, 13 for validation and rule selection, so both cover
+every season. 2024 (26 episodes) is the test, run once. This chronological protocol is our application of the
+challenge's common standard scenario.
+
+\begin{figure}[H]
 \centering
-\includegraphics[width=0.92\columnwidth]{family_recall.png}
-\caption{Detection per attack family (2024, seed 91000). Families marked withheld were never seen in
-training.}
+\includegraphics[width=\columnwidth]{fig_stations.pdf}
+\caption{The 155 stations: one WegenerNet pixel every 1.5\,km.}
+\label{fig:stations}
+\end{figure}
+
+\subsection{Attacks and metrics}
+Each attacked episode receives one event per family at a random station and time, lasting 1, 6, 24 or 48\,h
+(spikes 5--15\,min; Table~\ref{tab:attacks}, Fig.~\ref{fig:attacks}). Development sizes are $\pm0.5$, 1, 2, 4\,\textdegree C and
+$\pm5$, 10, 20\,\% RH; test sizes are $\pm0.75$, 1.5, 3\,\textdegree C and $\pm7.5$, 15\,\%, never trained on
+(network-wide bias keeps the development sizes). Realistic replay splices in the station's own weather from
+1--7 days earlier with a 6-h fade, so its 5-minute behaviour is real. The 26 test episodes $\times$ 17
+families give 442 events; 5 fell on missing data and change no value, which leaves 437. Attack draws use a
+fixed seed per split, so every run injects exactly the same attacks and every result can be reproduced.
+
+\begin{table}[H]
+\caption{Value attacks (Category A)}
+\label{tab:attacks}
+\centering\footnotesize
+\begin{tabular}{@{}P{0.27\columnwidth}P{0.11\columnwidth}P{0.51\columnwidth}@{}}
+\toprule
+Family & Var. & Change applied \\
+\midrule
+offset, intermittent & T or RH & $+a$; intermittent: on/off blocks of 2, 4 or 6\,h \\
+drift & T or RH & linear ramp reaching $a$ at the last step \\
+spike & T or RH & $+a$ for 5--15\,min \\
+noise & T or RH & $+|a|\times$ Gaussian noise \\
+gain & T or RH & variations around the station mean scaled by 0.5, 1.5 or 2 \\
+flatline & T or RH & pulled toward the previous 30-min mean, $\rho\in\{0,0.25,0.5\}$ \\
+stuck & T or RH & last value before the attack repeated \\
+cycle-shaped & T or RH & $a(1+0.5\sin(2\pi t/24\,\mathrm{h}+\varphi))$ \\
+realistic replay & T or RH & the station's own values 1--7 days earlier, 6-h fade \\
+multi-station offset & T or RH & $+a$ at every station within 1.5, 3 or 6\,km \\
+network-wide bias & T or RH & $+a$ at all 155 stations ($\pm0.5$, 1, 2\,\textdegree C; $\pm2.5$, 5, 10\,\%) \\
+multivariate & T and RH & $\Delta T=a$, $\Delta\mathrm{RH}=-0.92a$ (\%/\textdegree C, fitted on 2022) \\
+out of range & RH & $+110$\,\% \\
+rain scale / suppress & rain & $\times\{0.5,2,4\}$ / $\times\{0,0.1,0.25\}$, on rain $\geq0.1$\,mm \\
+rain inject & rain & $+1$, 2 or 4\,mm/h on a dry step \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{fig_attacks.pdf}
+\caption{Eight attack families injected into 2023 validation data (grey: true, blue: attacked).}
+\label{fig:attacks}
+\end{figure}
+
+A point is positive only if its value changed. Point metrics count every changed
+station$\times$variable$\times$5-min value, without point adjustment; an event is \emph{caught} if any of its
+changed points alerts while it runs. A \emph{false-alarm episode} is one run of consecutive alerted steps on an
+unattacked stream.
+
+\section{Results}
+\subsection{Detection on the 2024 test}
+Table~\ref{tab:test} gives the point results. At the attack level, 86\,\% of the 437 attacks raise at least
+one alert while they run; the median delay from onset to first alert is 5\,min (one reporting interval), the
+upper quartile 37.5\,min and the 90th percentile about 4\,h. The gap between attacks caught and values flagged
+is expected: a 24-h attack found after 2\,h already counts 8\,\% of its points as missed, and the first hours
+of a slow drift carry little evidence. False alarms average 0.033 episodes per stream-day, about 15 per day
+across the 465 streams; Layer~4 turns them into about 10 false quarantines per month for the whole network
+(\S VII-E). Against the unsupervised family scores thresholded on 2023 under the same budget (``statistical
+thresholds'') and Isolation Forest, the frozen rule raises point F1 from 0.168 and 0.010 to 0.513
+(Fig.~\ref{fig:baselines}). Network-wide events contribute 155 stations each and dominate the point counts; on
+all other attacks, point recall reaches 72.7\,\% and point F1 0.558, at the same false-alarm rate.
+
+\begin{table}[H]
+\caption{2024 test, run once with the frozen rule (437 attacks)}
+\label{tab:test}
+\centering\footnotesize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Variable & Prec. & Rec. & F1 & FA/sd \\
+\midrule
+Temperature & 80.6\,\% & 34.4\,\% & 0.482 & 0.034 \\
+Humidity & 74.3\,\% & 39.9\,\% & 0.519 & 0.064 \\
+Precipitation & 97.1\,\% & 87.3\,\% & 0.919 & 0.001 \\
+\midrule
+\textbf{All} & \textbf{76.0\,\%} & \textbf{38.7\,\%} & \textbf{0.513} & \textbf{0.033} \\
+\bottomrule
+\end{tabular}\\[2pt]
+\footnotesize Point metrics. FA/sd: false-alarm episodes per stream-day on unattacked 2024 (budget 0.05).
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{fig_baselines.pdf}
+\caption{2024 test: our detector against standard detection. Baseline thresholds set on 2023 under the same budget.}
+\label{fig:baselines}
+\end{figure}
+
+Per family (Fig.~\ref{fig:families}), out-of-range values, injected rain, stuck sensors and gain are always
+caught; drift, noise and multi-station offsets in 96\,\%. Eight families are typically alerted at onset. The
+hardest are rain changes during light rain (a factor of 0.5 is found in 2 of 7 attacks), flatlines that keep
+part of the real variation, and network-wide bias.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{fig_families.pdf}
+\caption{Attacks caught per family, 2024 test.}
 \label{fig:families}
 \end{figure}
 
-\section{Standard Scenario and Evasion}
+Fig.~\ref{fig:timeline} shows the evidence over time for three validation attacks: an offset of only
+$-0.5$\,\textdegree C is alerted for its whole 24\,h, a drift only as it grows, and a 4\,\textdegree C patch from
+its first value.
 
-\subsection{Scenario}
-The standard scenario is versioned and seeded, and built on real public data;
-rebuilds are byte-identical (SHA-256 manifests) and the jury can re-run it with its own held-out attacks. It
-has two parts: (i)~the detector protocol above, with one non-overlapping attack per family per 14-day episode,
-6--48\,h long, and two independent 2024 seeds; (ii)~a station suite on 154 WegenerNet 5-minute stations with 16
-value families plus record and storage faults, split into \emph{dev} (108 stations), \emph{heldout} (46
-different stations, different sizes, two held-out-only shapes), \emph{clean2024} for false alarms and
-\emph{crosssource} for whole-network bias.
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig_timeline.pdf}
+\caption{Three validation attacks: temperature (top) and $-\log_{10} p$ of the selected rule (bottom); red: alerts.}
+\label{fig:timeline}
+\end{figure*}
+
+\subsection{Network check}
+Without the network check, the station detectors find 2.7\,\% of the network-bias points; with it, 33\,\%,
+and 73\,\% of network-bias attacks get an alert. Every $\pm10$\,\% RH bias is caught, but almost no point of
+biases of $\pm1$\,\textdegree C or less. The cost in 2024 is 3 false alarms on T and 8 on RH in 338 scored
+days; each withholds one variable network-wide (2.3\,h and 40.3\,h in total).
+
+\subsection{Families never seen in training}
+Removing each family from training in turn and retraining (2023 validation) lowers its point recall by 0.14
+on average, and by 0.06 when the unsupervised detector is added as a safety net. 21 of the 30 family--variable
+pairs lose less than 0.07. Most families are found almost as well without having been trained on them: a T
+offset keeps a point recall of 0.83 (0.84 when trained), a stuck sensor 0.94 (T) and 0.97 (RH), an RH offset
+0.97 (0.99), an RH intermittent offset 0.97 (0.99), and T drift, gain and intermittent offsets stay within
+0.01. Rain depends most on having seen the attack: injected rain drops from 0.97 to 0.12, but the unsupervised
+scores recover 0.94, and scaled rain 0.79. On validation that union cost more precision than it added recall,
+so the frozen rule does not use it; it remains a deployment option.
 
 \subsection{Evasion}
-Table~\ref{tab:evasion} summarises how an informed attacker might evade detection and what happens.
+Table~\ref{tab:evasion} and Fig.~\ref{fig:tradeoff} sweep attack sizes one type at a time. A
+0.5\,\textdegree C offset on one station is still caught in half of the attacks, 0.25\,\textdegree C in 42\,\%.
+Coordinating every station of a disc does not help the attacker at 1\,\textdegree C, because the disc scan and
+the stations outside the disc still see it. For coordinated attacks the share of attacks caught includes the
+chance that any of many stations alerts in 6\,h; the share of attacked values flagged does not, and stays
+150--460 times above its chance level. A shift of the whole network by 1\,\textdegree C or less is not found
+above chance. For the attacker this is a trade-off: any one-station shift of 1\,\textdegree C or more held for
+6\,h is caught in at least 80\,\% of attempts, and even 0.25\,\textdegree C in 42\,\%.
 
-\begin{table}[t]
-\caption{Evasion strategies and outcomes}
+\begin{table}[H]
+\caption{Evasion: smallest 6-h attack caught in $\geq80$\,\% (2023 validation)}
 \label{tab:evasion}
-\centering
-\small
-\begin{tabular}{@{}>{\raggedright}p{0.25\columnwidth}>{\raggedright\arraybackslash}p{0.69\columnwidth}@{}}
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}P{0.36\columnwidth}ccc@{}}
 \toprule
-Strategy & Outcome \\
+Attack & Size & Caught (chance) & Flagged (chance) \\
 \midrule
-Unseen attack types & withheld from training: pattern 81--85\,\%, mimicry 89--100\,\%, multivariate 89--96\,\% detected \\
-Different magnitudes & 2024: $\pm$0.75, 1.5, 3\,\textdegree C; training: $\pm$0.5, 1, 2, 4\,\textdegree C (inside the range: interpolation) \\
-Match own statistics & mimicry with training mean/variance: 89--100\,\% detected, spatially \\
-Hide in the daily cycle & pattern: 81--85\,\% detected \\
-Corrupt neighbours & patch up to 6\,km: 69--73\,\% detected via the wider ring \\
-Shift whole network$^\dagger$ & neighbours blind ($<2\,\%$ alarms); cross-source baseline alarms on ${\sim}100\,\%$ of cells \\
-Stay below threshold$^\dagger$ & escape sweep (rule baseline): largest size still missed per family \\
-Forge or replay records & Layer~1 rejects 100/100 tampered records, audited \\
+T offset, one station & 1\,\textdegree C & 83\,\% (0) & 61\,\% (0) \\
+T drift (6-h ramp) & 1\,\textdegree C & 80\,\% (0) & 49\,\% (0) \\
+T spike & 1.5\,\textdegree C & 92\,\% (0) & 92\,\% (0) \\
+T offset, every station within 3\,km & 1\,\textdegree C & 82\,\% (9\,\%) & 12\,\% (0.08\,\%) \\
+T offset, every station within 6\,km & 1\,\textdegree C & 100\,\% (8\,\%) & 7\,\% (0.02\,\%) \\
+T bias, all 155 stations & 2\,\textdegree C & 100\,\% (55\,\%) & 23\,\% (0.05\,\%) \\
+RH offset, one station & 6\,\% & 89\,\% (0) & 62\,\% (0) \\
 \bottomrule
-\end{tabular}
-
-\vspace{2pt}
-\footnotesize $^\dagger$Station suite, rule-based baselines (unit test and \code{eval/escape.py}); the trained
-detector is graded on it in Phase~2.
+\end{tabular}\\[2pt]
+\footnotesize Chance: the same windows without an attack. Flagged: attacked values with an alert. 9--12 events per cell.
 \end{table}
 
-\subsection{Limitations}
-Single-step spikes carry little evidence (23--48\,\% of readings). Rain scaling is hard (14--25\,\% of
-readings): about 90\,\% of intervals are dry and only 773 attacked rain rows exist for training. A coordinated
-regional shift is not separable from real weather using in-situ data alone; this is where the remote-sensing
-input is required, through a cross-source check against ERA5-Land~\cite{era5land}. Grading the trained detector
-on the station suite and adding the cross-source reference are the main Phase~2 extensions. The 2024 attacks
-share their generator with training (with new placements, interpolated sizes and three withheld families), so the figures are strong
-evidence rather than an independent benchmark.
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{fig_tradeoff.pdf}
+\caption{Evasion sweep, 6-h temperature attacks (2023 validation). Dotted: same windows without attack.}
+\label{fig:tradeoff}
+\end{figure}
+
+\subsection{Response (Layer 4)}
+Layer~4 thresholds were chosen among 96 candidate rules replayed through the exact state machine on the
+detector's own 2023 validation alerts, under budgets of 0.1 false quarantines and 1 false ``suspicious'' per
+station-month; the quarantine budget was binding. Table~\ref{tab:l4} shows that the chosen rule held on 2024:
+0.066 false quarantines per station-month, i.e.\ about 10 per month for the whole network. Spikes and 1-h attacks
+end before quarantine and mostly reach ``suspicious'', where their values are already imputed or withheld;
+that is the intended trade-off, so that a few alerts do not take a station out of service. Neighbours of an
+attacked station collect some alerts too (0.40 quarantines per station-month on attacked replays), which costs
+availability, not safety. Fig.~\ref{fig:layer4} breaks the response down by family: at least three out of
+four attacked stations are quarantined for injected rain, cycle-shaped, gain and intermittent offsets, stuck
+sensors, out-of-range values, drift and offsets, typically within 85--105\,min (slowly growing drifts after
+about 5\,h); spikes end before quarantine, but 60\,\% reach ``suspicious''.
+
+\begin{table}[H]
+\caption{Layer 4 with the chosen rule}
+\label{tab:l4}
+\centering\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & 2023 val. & 2024 test \\
+\midrule
+False quarantines / station-month & 0.093 & 0.066 \\
+False ``suspicious'' / station-month & 0.77 & 0.67 \\
+Unattacked station-time not trusted & 0.81\,\% & 0.66\,\% \\
+Attacked stations quarantined during attack & 67\,\% & 64\,\% \\
+Attacked stations suspicious during attack & 88\,\% & 84\,\% \\
+Median time to quarantine & 97.5\,min & 90\,min \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{fig_layer4.pdf}
+\caption{Layer~4 per attack family, 2024 test: attacked stations marked suspicious or quarantined during the attack.}
+\label{fig:layer4}
+\end{figure}
+
+\subsection{What reaches the users}
+Detection matters only if false values stay out of the released data. We replayed the 2024 test through the
+Layer~4 release rule (raw, imputed or withheld; network alarms withhold network-wide) and compared every
+released value with the true one (Table~\ref{tab:release}). A withheld value releases no false number. Layer~4
+removes 54\,\% of the absolute error injected into temperature, 63\,\% for humidity and 90\,\% for rain. Without network-wide bias, whose 155-station events dominate the counts,
+it removes 76\,\% for temperature, 93\,\% for humidity and 90\,\% for rain: most false values of an attacked
+station never reach users.
+On clean data the cost is small: 99.3\,\% of temperature values and 98.9\,\% of humidity values are released
+unchanged, and an imputed temperature is within 0.32\,\textdegree C of the truth on average.
+
+\begin{table}[H]
+\caption{Error that reaches the released data, 2024 test}
+\label{tab:release}
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & T (\textdegree C) & RH (\%) & Rain (mm) \\
+\midrule
+Mean injected error per value & 1.38 & 6.84 & 0.179 \\
+Mean error after Layer~4 & 0.63 & 2.52 & 0.018 \\
+\textbf{Injected error removed} & \textbf{54\,\%} & \textbf{63\,\%} & \textbf{90\,\%} \\
+\quad without network-wide bias & 76\,\% & 93\,\% & 90\,\% \\
+\midrule
+Attacked values imputed / withheld & 13 / 24\,\% & 8 / 41\,\% & 91 / 0.2\,\% \\
+Clean values not released raw & 0.66\,\% & 1.1\,\% & 0.62\,\% \\
+Mean error of an imputed clean value & 0.32 & 2.81 & 0.003 \\
+\bottomrule
+\end{tabular}\\[2pt]
+\footnotesize Absolute error against the true value; withheld values count as no error.
+\end{table}
+
+\subsection{What the detector relies on}
+For temperature, the most important Extra Trees features are the spatial family score, the 6-neighbour median
+residual, the 1-h kriging mean, the kriging residual and the far reference: the network, not the station's own
+past, carries most of the evidence. For RH, the 1-h kriging mean and the kriging residual lead, followed by the
+physics family score and the disc scan. For rain, the 1-h rain compared with the neighbours, wetness and the
+physics family score (rain without humidity, dry among wet neighbours) dominate.
+
+Each alert reaches the analyst with its strongest family and its five largest features. For example, a
+validation alert on station \code{grid\_y128\_x038} ($p=1.6\cdot10^{-4}$) was explained as spatial: disc scan
+6.7, kriging residual 2.8, AR residual 2.3.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.82\textwidth]{fig_dashboard.png}
+\caption{Dashboard view of the spoofed station: signed raw value (grey), released value (dashed), Layer~3 alerts
+(orange), imputed ticks (blue).}
+\label{fig:dashboard}
+\end{figure*}
 
 \section{Feasibility and Local Execution}
+Table~\ref{tab:cost} summarises cost; every row comes from a saved report in \code{reports/}. The live scorer
+keeps a 25-h buffer, computes the newest row with the same code as the batch pipeline and reproduces the batch
+features within $8\cdot10^{-6}$ and the same alerts on all 255 compared snapshots. Verifying one 5-minute tick
+of 465 signed readings takes about 62\,ms on one core. No purchase, GPU, cloud service or paid API is required,
+and dependencies are hash-locked.
 
-\begin{table}[t]
-\caption{Cost on a 2-core x86-64 CPU (no GPU, no cloud)}
+\begin{table}[H]
+\caption{Cost on a laptop CPU (no GPU, no cloud)}
 \label{tab:cost}
-\centering
-\small
-\begin{tabular}{@{}p{0.54\columnwidth}p{0.40\columnwidth}@{}}
+\centering\footnotesize
+\begin{tabular}{@{}P{0.52\columnwidth}P{0.40\columnwidth}@{}}
 \toprule
 Measurement & Value \\
 \midrule
-Live tick (486 streams, 24\,h history) & median 202\,ms; p95 236\,ms \\
-Share of the 30-min interval used & $<0.02\,\%$ used \\
-Batch replay, 14 days & 5.0\,s (16.5\,\textmu s/reading) \\
-Detector peak memory / model size & 852\,MB / 17.6\,MB \\
-Ed25519 sign / verify (incl.\ chain) & 17\,700 / 8\,050 rec./s, one core \\
-Overhead per record & 104\,B (64 sig.\ + 8 seq.\ + 32 hash) \\
-Tampered rejected / false rejections & 100/100, 0 \\
+Live tick, 155 stations $\times$ 3 variables & median 0.50\,s; p95 0.54\,s \\
+Share of the 5-min interval used & 0.17\,\% \\
+Batch scoring, per 5-min snapshot & 3.7\,ms \\
+Live scorer memory (peak RSS) & 1.3\,GB \\
+Models on disk & 109\,MB \\
+Full pipeline (train to test) & about 1\,h\,40\,min \\
+Ed25519 sign / verify, one core & 23\,000 / 7\,450 rec./s \\
+Sign + durable outbox / verify + journal & 1.5 / 1.7\,ms (p50) \\
+Security fields per record & 104\,B (64 sig.\ + 8 seq.\ + 32 hash) \\
+mTLS publish to broker ack (vs.\ plaintext) & 0.31\,ms (0.24\,ms) p50 \\
+Tampered rejected / false rejections & 100/100, 0 of 10\,000 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Table~\ref{tab:cost} summarises cost. All rows were measured on the same 2-core x86-64 machine, with the
-shipped artifacts (outputs in \code{reports/detector-overhead.json} and \code{reports/crypto-benchmark.json}); latency depends on array shape and model, not on values, so the measurement needs no data
-download. No purchase, GPU, cloud service or paid API is required, and dependencies are hash-locked.
+\section{End-to-End Prototype and Reproducibility}
+\code{scripts/demo\_end\_to\_end.py} runs the four layers over 12\,h of real 2024 data for all 155 stations:
+every reading is signed at its station and checked by the production verifier, Layer~2 builds the windows, the
+frozen detector scores each tick, and Layer~4 decides and writes the audit log that the dashboard displays.
+Three attacks are planted: a $+2$\,K offset added before signing (valid signatures, so only Layer~3 can see
+it), three readings altered in transit and one replayed record. Fig.~\ref{fig:dashboard} shows the spoofed
+station on the dashboard and Fig.~\ref{fig:story} follows it through the four layers: Layer~1 accepts every
+reading, Layer~3 alerts from 03:00, and Layer~4 quarantines the station and releases its trusted neighbours'
+median, while the signed values stay in the audit log.
 
-\section{Reproducibility}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{fig_story.pdf}
+\caption{The spoofed sensor of the end-to-end demo ($+2$\,\textdegree C before signing) through the four layers.}
+\label{fig:story}
+\end{figure}
 
-The test suite (745 passed, 17 skipped; skipped tests need a local broker; log in
-\code{reports/test-results.txt}) includes no-look-ahead and
-label-leakage tests for the detector. The frozen model ships with SHA-256 hashes; one command reproduces
-Table~\ref{tab:results} from the public data and another retrains from scratch. A jury guide documents
-installation, data download, every command and how to read each output, and a command-line tool lets the jury
-plant its own attack and inspect the detector's p-values and alerts. Detector latency and memory are
-reproduced with \code{python -m eval.detector\_overhead}.
+\vspace{3pt}
+\noindent\fcolorbox{boxline}{boxblue}{\parbox{\dimexpr\columnwidth-2\fboxsep-2\fboxrule\relax}{\footnotesize
+\textbf{Attack it yourself.} Write any attack as a CSV with the columns \code{time, site\_id, variable, value}.\\[2pt]
+{\scriptsize\ttfamily python -m scripts.try\_detector --replace-csv a.csv}\\
+scores it with the frozen detector;\\[2pt]
+{\scriptsize\ttfamily python -m scripts.demo\_end\_to\_end --replace-csv a.csv}\\
+runs it through all four layers into the dashboard;\\[2pt]
+{\scriptsize\ttfamily docker compose up}\\
+starts the broker, signing stations, Layer~1 receiver, the 155-station replay and the dashboard together,
+from a SHA-256-checked data pack.}}
+
+\vspace{4pt}
+The detector runs as cached stages (reference, training set, models, calibration, validation, selection,
+leave-one-family-out, evasion, freeze, live, test), each recorded with a hash of its configuration and code.
+The suite has 259 tests: 248 pass and 11 need a local MQTT broker (log in \code{reports/test-results.txt}); they
+include no-look-ahead tests, a numerical check of Eq.~\eqref{eq:krig}, live-versus-batch equality and a check
+that the threshold tool reproduces the Layer~4 engine. Executed notebooks cover raw-data quality, station
+exploration and detector training, and a jury guide documents every command and output.
+
+\section{Limitations}
+RH false alarms exceed the budget in 2024 (0.064 per stream-day, of which 0.024 come from the network check;
+0.055 on validation). Small offsets ($\pm0.75$\,\textdegree C), rain changes in light rain, the first hours of
+slow drifts and network-wide biases of 1\,\textdegree C or less are mostly missed. All Layer~3 attacks are
+synthetic, injected into real data; real attacks may differ, which is why the jury can inject its own. The 2024
+data were part of the exploratory statistics, so the authors had seen them, although no stage before the test
+reads them and the rule was frozen first. The trust anchor is software only; keys live in files and no hardware
+anti-rollback is claimed. Layer~4 thresholds were measured on synthetic attacks and should be re-measured on
+deployment data.
 
 \section{Conclusion}
+Signatures and plausibility checks are complementary. Layer~1 makes record-level attacks deterministic. On a
+real 155-station network at 5-minute resolution, the calibrated detector catches 86\,\% of valid-signature
+attacks, typically within one reporting interval, at 0.033 false-alarm episodes per stream-day, and the response
+layer removes most of the attackers' error from the released data (54--90\,\% by variable, 76--93\,\% for
+attacks on individual stations) while releasing 99\,\%
+of clean values unchanged. The Phase~1 blind spot, a coordinated network-wide bias, is now partly covered by an
+independent operator's stations: large biases are found, small ones remain the open problem, and denser
+independent references or satellite products are the natural next input.
 
-Signatures and plausibility checks are complementary: Layer~1 makes record-level attacks deterministic, and
-the calibrated detector raises an alert on about four out of five valid-signature attacks at a low
-false-alarm rate, including attack families it never saw, although it flags only about one in three
-manipulated readings and slow drifts are caught late. Layer~4 ensures that what the detector misses or
-flags does not silently reach the analyst. The remaining blind spot, coordinated regional bias, is exactly the
-case that requires combining in-situ data with remote-sensing references, which is the focus of Phase~2.
-
-
-\begin{thebibliography}{1}
-\bibitem{wegenernet}
-J.~Fuchsberger, G.~Kirchengast, C.~Bichler, \emph{et al.}, ``WegenerNet climate station network Level~2 data
-version~8.0 (2007--2024),'' Wegener Center for Climate and Global Change, Univ.\ of Graz, 2025,
-doi:~10.25364/WEGC/WPS8.0-2025.1.
-\bibitem{era5land}
-J.~Mu\~noz-Sabater \emph{et al.}, ``ERA5-Land: A state-of-the-art global reanalysis dataset for land
-applications,'' \emph{Earth Syst.\ Sci.\ Data}, vol.~13, no.~9, pp.~4349--4383, 2021.
-\bibitem{ed25519}
-D.~J.~Bernstein, N.~Duif, T.~Lange, P.~Schwabe, and B.-Y.~Yang, ``High-speed high-security signatures,''
-\emph{J.\ Cryptogr.\ Eng.}, vol.~2, no.~2, pp.~77--89, 2012.
-\bibitem{extratrees}
-P.~Geurts, D.~Ernst, and L.~Wehenkel, ``Extremely randomized trees,'' \emph{Mach.\ Learn.}, vol.~63, no.~1,
-pp.~3--42, 2006.
-\bibitem{cusum}
-E.~S.~Page, ``Continuous inspection schemes,'' \emph{Biometrika}, vol.~41, no.~1/2, pp.~100--115, 1954.
-\bibitem{liu-fdi}
-Y.~Liu, P.~Ning, and M.~K.~Reiter, ``False data injection attacks against state estimation in electric power
-grids,'' in \emph{Proc.\ 16th ACM Conf.\ Computer and Communications Security (CCS)}, 2009, pp.~21--32.
-\bibitem{hubbard-qc}
-K.~G.~Hubbard, S.~Goddard, W.~D.~Sorensen, N.~Wells, and T.~T.~Osugi, ``Performance of quality assurance
-procedures for an applied climate information system,'' \emph{J.\ Atmos.\ Oceanic Technol.}, vol.~22, no.~1,
-pp.~105--112, 2005.
-\bibitem{iforest}
-F.~T.~Liu, K.~M.~Ting, and Z.-H.~Zhou, ``Isolation forest,'' in \emph{Proc.\ IEEE Int.\ Conf.\ Data Mining
-(ICDM)}, 2008, pp.~413--422.
-\bibitem{chandola}
-V.~Chandola, A.~Banerjee, and V.~Kumar, ``Anomaly detection: A survey,'' \emph{ACM Comput.\ Surv.}, vol.~41,
-no.~3, art.~15, 2009.
-\bibitem{vovk}
-V.~Vovk, A.~Gammerman, and G.~Shafer, \emph{Algorithmic Learning in a Random World}. New York, NY, USA:
-Springer, 2005.
-\bibitem{kim-pa}
-S.~Kim, K.~Choi, H.-S.~Choi, B.~Lee, and S.~Yoon, ``Towards a rigorous evaluation of time-series anomaly
-detection,'' in \emph{Proc.\ AAAI Conf.\ Artificial Intelligence}, 2022, pp.~7194--7201.
+\balance
+\begin{thebibliography}{99}
+\bibitem{wegenernet} J.~Fuchsberger, G.~Kirchengast, C.~Bichler, \emph{et al.}, ``WegenerNet climate station
+network Level~2 data version 8.0 (2007--2024),'' Wegener Center for Climate and Global Change, Univ.\ of Graz,
+2025, doi: 10.25364/WEGC/WPS8.0-2025.1.
+\bibitem{geosphere} GeoSphere Austria, ``Messstationen Zehnminutendaten (TAWES), \code{klima-v2-10min},''
+GeoSphere Austria Data Hub, CC~BY~4.0. [Online]. Available: \url{https://data.hub.geosphere.at}
+\bibitem{ed25519} D.~J. Bernstein, N.~Duif, T.~Lange, P.~Schwabe, and B.-Y. Yang, ``High-speed high-security
+signatures,'' \emph{J. Cryptogr. Eng.}, vol.~2, no.~2, pp.~77--89, 2012.
+\bibitem{geurts} P.~Geurts, D.~Ernst, and L.~Wehenkel, ``Extremely randomized trees,'' \emph{Mach. Learn.},
+vol.~63, no.~1, pp.~3--42, 2006.
+\bibitem{lightgbm} G.~Ke, Q.~Meng, T.~Finley, \emph{et al.}, ``LightGBM: A highly efficient gradient boosting
+decision tree,'' in \emph{Proc. NeurIPS}, 2017, pp.~3146--3154.
+\bibitem{cressie} N.~Cressie, \emph{Statistics for Spatial Data}, rev.\ ed. New York, NY, USA: Wiley, 1993.
+\bibitem{kulldorff} M.~Kulldorff, ``A spatial scan statistic,'' \emph{Commun. Stat. Theory Methods}, vol.~26,
+no.~6, pp.~1481--1496, 1997.
+\bibitem{page} E.~S. Page, ``Continuous inspection schemes,'' \emph{Biometrika}, vol.~41, no.~1/2,
+pp.~100--115, 1954.
+\bibitem{liu2009} Y.~Liu, P.~Ning, and M.~K. Reiter, ``False data injection attacks against state estimation in
+electric power grids,'' in \emph{Proc. 16th ACM Conf. Computer and Communications Security (CCS)}, 2009,
+pp.~21--32.
+\bibitem{hubbard2005} K.~G. Hubbard, S.~Goddard, W.~D. Sorensen, N.~Wells, and T.~T. Osugi, ``Performance of
+quality assurance procedures for an applied climate information system,'' \emph{J. Atmos. Oceanic Technol.},
+vol.~22, no.~1, pp.~105--112, 2005.
+\bibitem{iforest} F.~T. Liu, K.~M. Ting, and Z.-H. Zhou, ``Isolation forest,'' in \emph{Proc. IEEE Int. Conf.
+Data Mining (ICDM)}, 2008, pp.~413--422.
+\bibitem{chandola} V.~Chandola, A.~Banerjee, and V.~Kumar, ``Anomaly detection: A survey,'' \emph{ACM Comput.
+Surv.}, vol.~41, no.~3, art.~15, 2009.
+\bibitem{vovk} V.~Vovk, A.~Gammerman, and G.~Shafer, \emph{Algorithmic Learning in a Random World}. New York, NY,
+USA: Springer, 2005.
+\bibitem{kim2022} S.~Kim, K.~Choi, H.-S. Choi, B.~Lee, and S.~Yoon, ``Towards a rigorous evaluation of
+time-series anomaly detection,'' in \emph{Proc. AAAI Conf. Artificial Intelligence}, 2022, pp.~7194--7201.
+\bibitem{rfc8032} S.~Josefsson and I.~Liusvaara, ``Edwards-curve digital signature algorithm (EdDSA),''
+RFC~8032, IETF, 2017.
+\bibitem{rfc8949} C.~Bormann and P.~Hoffman, ``Concise binary object representation (CBOR),'' RFC~8949, IETF,
+2020.
+\bibitem{mqtt5} OASIS, ``MQTT version 5.0,'' OASIS Standard, 2019.
+\bibitem{sklearn} F.~Pedregosa \emph{et al.}, ``Scikit-learn: Machine learning in Python,'' \emph{J. Mach.
+Learn. Res.}, vol.~12, pp.~2825--2830, 2011.
 \end{thebibliography}
 
 \end{document}
