@@ -607,8 +607,7 @@ median, while the signed values stay in the audit log.
 
 The detector pipeline runs as eleven cached stages, from the 2022 reference to the 2024 test. Each stage
 records a hash of its configuration and code, so every result traces back to the code and settings that
-produced it. All 259 tests pass, including 11 that run against a local Mosquitto broker (log in
-\code{reports/test-results.txt}). They cover the absence of look-ahead, Eq.~\eqref{eq:krig} against an explicit
+produced it. All 259 tests pass, including 11 that run against a local Mosquitto broker. They cover the absence of look-ahead, Eq.~\eqref{eq:krig} against an explicit
 kriging solve, live-versus-batch equality and the agreement of the threshold tool with the Layer~4 engine.
 Executed notebooks cover raw-data quality, station exploration and detector training, and a jury guide
 documents every command and its output.
