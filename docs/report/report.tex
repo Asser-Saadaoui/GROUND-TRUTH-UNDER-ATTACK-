@@ -77,7 +77,7 @@ the layers were not yet run together on real data. Table~\ref{tab:phases} summar
 Phase~1 and Phase~2 figures are not directly comparable: the data rate, the attack set and the test year
 changed.
 
-\begin{table}[H]
+\begin{table}[!htbp]
 \caption{Phase 1 versus Phase 2}
 \label{tab:phases}
 \centering\footnotesize
@@ -137,7 +137,7 @@ with Layer~4 limiting damage.
 Out of scope: a compromised verifier host, theft of all trust anchors, unlimited denial of service, and
 provable separation of every network fault from an attack.
 
-\begin{table}[H]
+\begin{table}[!htbp]
 \caption{Attack taxonomy and expected catching layer}
 \label{tab:taxonomy}
 \centering\footnotesize
@@ -157,7 +157,7 @@ C. Stored data (2) & rewrite stored reading, unknown sensor & L1: bad signature,
 \section{Architecture and Trust Mechanism}
 Fig.~\ref{fig:arch} shows the pipeline. Layers exchange typed, immutable contracts with generated JSON schemas.
 
-\begin{figure}[H]
+\begin{figure}[!htbp]
 \centering
 \begin{tikzpicture}[node distance=3mm, font=\scriptsize,
   box/.style={draw=boxline!70, rounded corners=1pt, text width=0.62\columnwidth, minimum height=5mm, inner sep=1.5pt, align=center, fill=boxblue},
@@ -243,7 +243,7 @@ values up to time $t$ (unit-tested: changing a future value never changes an ear
 modelled as $\log(1+x)$. Residuals are divided by each station's nominal 99th percentile on 2022, so 1 means
 ``as large as normal gets''.
 
-\begin{table}[H]
+\begin{table}[!htbp]
 \caption{The 47 features}
 \label{tab:features}
 \centering\footnotesize
@@ -344,7 +344,7 @@ alternating two-week blocks: 13 for calibration tails, 13 for validation and rul
 every season. 2024 (26 episodes) is the test, run once. This chronological protocol is our application of the
 challenge's common standard scenario.
 
-\begin{figure}[H]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\columnwidth]{fig_stations.pdf}
 \caption{The 155 stations: one WegenerNet pixel every 1.5\,km.}
@@ -360,7 +360,7 @@ $\pm5$, 10, 20\,\% RH; test sizes are $\pm0.75$, 1.5, 3\,\textdegree C and $\pm7
 families give 442 events; 5 fell on missing data and change no value, which leaves 437. Attack draws use a
 fixed seed per split, so every run injects exactly the same attacks and every result can be reproduced.
 
-\begin{table}[H]
+\begin{table}[!htbp]
 \caption{Value attacks (Category A)}
 \label{tab:attacks}
 \centering\footnotesize
@@ -387,7 +387,7 @@ rain inject & rain & $+1$, 2 or 4\,mm/h on a dry step \\
 \end{tabular}
 \end{table}
 
-\begin{figure}[H]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\columnwidth]{fig_attacks.pdf}
 \caption{Eight attack families injected into 2023 validation data (grey: true, blue: attacked).}
@@ -398,6 +398,17 @@ A point is positive only if its value changed. Point metrics count every changed
 station$\times$variable$\times$5-min value, without point adjustment; an event is \emph{caught} if any of its
 changed points alerts while it runs. A \emph{false-alarm episode} is one run of consecutive alerted steps on an
 unattacked stream.
+
+Fig.~\ref{fig:timeline} shows the evidence over time for three validation attacks: an offset of only
+$-0.5$\,\textdegree C is alerted for its whole 24\,h, a drift only as it grows, and a 4\,\textdegree C patch from
+its first value.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig_timeline.pdf}
+\caption{Three validation attacks: temperature (top) and $-\log_{10} p$ of the selected rule (bottom); red: alerts.}
+\label{fig:timeline}
+\end{figure*}
 
 \section{Results}
 \subsection{Detection on the 2024 test}
@@ -412,7 +423,7 @@ thresholds'') and Isolation Forest, the frozen rule raises point F1 from 0.168 a
 (Fig.~\ref{fig:baselines}). Network-wide events contribute 155 stations each and dominate the point counts; on
 all other attacks, point recall reaches 72.7\,\% and point F1 0.558, at the same false-alarm rate.
 
-\begin{table}[H]
+\begin{table}[!htbp]
 \caption{2024 test, run once with the frozen rule (437 attacks)}
 \label{tab:test}
 \centering\footnotesize
@@ -430,7 +441,7 @@ Precipitation & 97.1\,\% & 87.3\,\% & 0.919 & 0.001 \\
 \footnotesize Point metrics. FA/sd: false-alarm episodes per stream-day on unattacked 2024 (budget 0.05).
 \end{table}
 
-\begin{figure}[H]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\columnwidth]{fig_baselines.pdf}
 \caption{2024 test: our detector against standard detection. Baseline thresholds set on 2023 under the same budget.}
@@ -442,23 +453,12 @@ caught; drift, noise and multi-station offsets in 96\,\%. Eight families are typ
 hardest are rain changes during light rain (a factor of 0.5 is found in 2 of 7 attacks), flatlines that keep
 part of the real variation, and network-wide bias.
 
-\begin{figure}[H]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\columnwidth]{fig_families.pdf}
 \caption{Attacks caught per family, 2024 test.}
 \label{fig:families}
 \end{figure}
-
-Fig.~\ref{fig:timeline} shows the evidence over time for three validation attacks: an offset of only
-$-0.5$\,\textdegree C is alerted for its whole 24\,h, a drift only as it grows, and a 4\,\textdegree C patch from
-its first value.
-
-\begin{figure*}[!t]
-\centering
-\includegraphics[width=\textwidth]{fig_timeline.pdf}
-\caption{Three validation attacks: temperature (top) and $-\log_{10} p$ of the selected rule (bottom); red: alerts.}
-\label{fig:timeline}
-\end{figure*}
 
 \subsection{Network check}
 Without the network check, the station detectors find 2.7\,\% of the network-bias points; with it, 33\,\%,
@@ -486,7 +486,7 @@ chance that any of many stations alerts in 6\,h; the share of attacked values fl
 above chance. For the attacker this is a trade-off: any one-station shift of 1\,\textdegree C or more held for
 6\,h is caught in at least 80\,\% of attempts, and even 0.25\,\textdegree C in 42\,\%.
 
-\begin{table}[H]
+\begin{table}[!htbp]
 \caption{Evasion: smallest 6-h attack caught in $\geq80$\,\% (2023 validation)}
 \label{tab:evasion}
 \centering\footnotesize
@@ -522,7 +522,7 @@ four attacked stations are quarantined for injected rain, cycle-shaped, gain and
 sensors, out-of-range values, drift and offsets, typically within 85--105\,min (slowly growing drifts after
 about 5\,h); spikes end before quarantine, but 60\,\% reach ``suspicious''.
 
-\begin{figure}[H]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\columnwidth]{fig_layer4.pdf}
 \caption{Layer~4 per attack family, 2024 test: attacked stations marked suspicious or quarantined during the attack.}
@@ -565,7 +565,7 @@ features within $8\cdot10^{-6}$ and the same alerts on all 255 compared snapshot
 of 465 signed readings takes about 62\,ms on one core. No purchase, GPU, cloud service or paid API is required,
 and dependencies are hash-locked.
 
-\begin{table}[H]
+\begin{table}[!htbp]
 \caption{Cost on a laptop CPU (no GPU, no cloud)}
 \label{tab:cost}
 \centering\footnotesize
@@ -598,7 +598,7 @@ station on the dashboard and Fig.~\ref{fig:story} follows it through the four la
 reading, Layer~3 alerts from 03:00, and Layer~4 quarantines the station and releases its trusted neighbours'
 median, while the signed values stay in the audit log.
 
-\begin{figure}[H]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\columnwidth]{fig_story.pdf}
 \caption{The spoofed sensor of the end-to-end demo ($+2$\,\textdegree C before signing) through the four layers.}
