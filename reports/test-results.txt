@@ -1,5 +1,5 @@
-.......sss.............................................................. [ 27%]
-...................sssssss................................s............. [ 55%]
+........................................................................ [ 27%]
+........................................................................ [ 55%]
 ........................................................................ [ 83%]
 ...........................................                              [100%]
 =============================== warnings summary ===============================
@@ -8,16 +8,4 @@
     from starlette.testclient import TestClient as TestClient  # noqa
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-=========================== short test summary info ============================
-SKIPPED [1] tests/test_benchmark_soak.py:35: real broker tests require --run-broker
-SKIPPED [1] tests/test_benchmark_soak.py:44: real broker tests require --run-broker
-SKIPPED [1] tests/test_benchmark_soak.py:55: real broker tests require --run-broker
-SKIPPED [1] tests/test_layer_wiring.py:172: real broker tests require --run-broker
-SKIPPED [1] tests/test_mqtt_broker.py:68: real broker tests require --run-broker
-SKIPPED [1] tests/test_mqtt_broker.py:90: real broker tests require --run-broker
-SKIPPED [1] tests/test_mqtt_broker.py:100: real broker tests require --run-broker
-SKIPPED [1] tests/test_mqtt_broker.py:133: real broker tests require --run-broker
-SKIPPED [1] tests/test_mqtt_verification.py:26: real broker tests require --run-broker
-SKIPPED [1] tests/test_mqtt_verification.py:52: real broker tests require --run-broker
-SKIPPED [1] tests/test_processing_integration.py:87: real broker tests require --run-broker
-248 passed, 11 skipped, 1 warning in 57.54s
+259 passed, 1 warning in 155.43s (0:02:35)

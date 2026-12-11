@@ -278,42 +278,37 @@ others' predictions by a Schur-complement update.
 \emph{Disc scan.} For each of 463 discs $D$ (radius 1.5, 3 or 6\,km, $\geq 3$ stations), the statistic
 $S_D=\mathbf{1}_D^{\top}Qz/\sqrt{\mathbf{1}_D^{\top}Q\mathbf{1}_D}$ tests a common shift of the disc; a
 station's feature is the largest standardised $|S_D|$ among the discs that contain it. This targets
-coordinated attacks that move all near neighbours together (Fig.~\ref{fig:map}). When stations are missing,
+coordinated attacks that move all near neighbours together. When stations are missing,
 the neighbour statistics and the scan are rebuilt from the stations present, so a silenced station does not
 blind the others.
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=\columnwidth]{fig_attack_map.pdf}
-\caption{$+3$\,\textdegree C on every station within 3\,km (dashed), 2024 test. Left: injected shift. Right:
-$-\log_{10} p$ one hour later; circles: alerts.}
-\label{fig:map}
-\end{figure}
+\emph{Other groups} (Table~\ref{tab:features}) add three ideas:
+\begin{itemize}
+\item \emph{Slow drifts.} The 1-, 6- and 24-h means of the kriging residual accumulate a small, persistent
+shift, like a CUSUM~\cite{page} with fixed memory.
+\item \emph{A reference a patch cannot move.} The far reference uses only stations more than 8\,km away.
+\item \emph{Physics.} Temperature and humidity move against each other ($\beta\approx-3.4$\,\%/\textdegree C,
+$r\approx-0.8$), so $\Delta\mathrm{RH}-\beta\Delta T$ over 30 and 60\,min exposes a change to only one of them.
+Rain is checked against the neighbours and humidity: rain below 90\,\% RH or among dry neighbours, and the
+reverse.
+\end{itemize}
+Three unsupervised family scores (temporal, spatial, physics; each component divided by its nominal 99.9th
+percentile) summarise the groups and also serve as a baseline.
 
-\emph{Other groups.} Temporal: 5- and 30-min changes, an autoregressive forecast residual, 1-h and 24-h level
-shifts, noise ratio against the station's hour, unchanged-run length (saturated RH and dry rain exempt), and a
-station$\times$month$\times$hour climatology. Spatial: a 6-neighbour median, a far reference ($>8$\,km) that a
-local patch cannot corrupt, 1/6/24-h means of the kriging residual (which accumulate slow drifts like a
-CUSUM~\cite{page} with fixed memory), neighbour change, spread and a gain ratio. Physics: range excess and the
-T--RH coupling $\Delta\mathrm{RH}-\beta\Delta T$ over 30 and 60\,min ($\beta\approx-3.4$\,\%/\textdegree C,
-$r\approx-0.8$). Rain cues: rain at a station whose neighbours are dry and whose RH is below 90\,\%, or the
-reverse. Context: hour, day of year, wetness, quality flags. Three unsupervised family scores (temporal,
-spatial, physics; components divided by their nominal 99.9th percentile) summarise the components and also
-serve as a baseline.
-
-\emph{Network check.} A network-wide bias moves every internal reference with it. We therefore predict the
-network median from five GeoSphere Austria TAWES stations~\cite{geosphere} (two inside the area, three within
-30\,km), their 1-h changes and calendar terms, by least squares on 2022 (residual s.d.\ 0.47\,\textdegree C and
-2.4\,\% RH). Let $m(t)$ be the median of all WegenerNet stations and $g(t)$ the design vector of the five
-GeoSphere values, their 1-h changes and seven calendar terms. Then
+\emph{Network check.} A bias added to every station moves every internal reference with it, so the network is
+compared with an outside one: five GeoSphere Austria TAWES stations~\cite{geosphere} of another operator, two
+inside the area and three within 30\,km. Let $m(t)$ be the median of all WegenerNet stations and $g(t)$ the
+vector of the five GeoSphere values, their 1-h changes and seven calendar terms, with $\beta$ fitted by least
+squares on 2022 (residual s.d.\ 0.47\,\textdegree C and 2.4\,\% RH). Then
 \begin{equation}
 e(t)=m(t)-g(t)^{\top}\beta-b,\qquad s(t)=\max_{w\in\{1,6,24\,\mathrm{h}\}}\frac{|\bar e_w(t)|}{\sigma_w},
 \label{eq:net}
 \end{equation}
 where $b$ is the median residual over the 28 days before the scored block, $\bar e_w$ the mean of $e$ over the
-last $w$, and $\sigma_w$ its 2022 standard deviation. An alarm is raised when $s(t)$ exceeds 5.5 (T) or 5.0
-(RH), set for at most 0.01 false alarms per day on nominal 2023 data. A GeoSphere value is used from the first
-WegenerNet interval that ends at or after its time stamp, so the check is causal. Rain is not checked.
+last $w$ and $\sigma_w$ its 2022 standard deviation. An alarm is raised when $s(t)$ exceeds 5.5 (T) or 5.0 (RH),
+which allows at most 0.01 false alarms per day on nominal 2023 data. A GeoSphere value is used only from the
+first WegenerNet interval ending at or after its time stamp, so the check never looks ahead. Rain is not
+checked.
 
 \section{Detector Design and Protocol}
 \subsection{Models, calibration and alert rule}
@@ -482,7 +477,7 @@ scores recover 0.94, and scaled rain 0.79. On validation that union cost more pr
 so the frozen rule does not use it; it remains a deployment option.
 
 \subsection{Evasion}
-Table~\ref{tab:evasion} and Fig.~\ref{fig:tradeoff} sweep attack sizes one type at a time. A
+Table~\ref{tab:evasion} sweeps attack sizes one type at a time. A
 0.5\,\textdegree C offset on one station is still caught in half of the attacks, 0.25\,\textdegree C in 42\,\%.
 Coordinating every station of a disc does not help the attacker at 1\,\textdegree C, because the disc scan and
 the stations outside the disc still see it. For coordinated attacks the share of attacks caught includes the
@@ -512,18 +507,13 @@ RH offset, one station & 6\,\% & 89\,\% (0) & 62\,\% (0) \\
 \footnotesize Chance: the same windows without an attack. Flagged: attacked values with an alert. 9--12 events per cell.
 \end{table}
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=\columnwidth]{fig_tradeoff.pdf}
-\caption{Evasion sweep, 6-h temperature attacks (2023 validation). Dotted: same windows without attack.}
-\label{fig:tradeoff}
-\end{figure}
-
 \subsection{Response (Layer 4)}
 Layer~4 thresholds were chosen among 96 candidate rules replayed through the exact state machine on the
 detector's own 2023 validation alerts, under budgets of 0.1 false quarantines and 1 false ``suspicious'' per
-station-month; the quarantine budget was binding. Table~\ref{tab:l4} shows that the chosen rule held on 2024:
-0.066 false quarantines per station-month, i.e.\ about 10 per month for the whole network. Spikes and 1-h attacks
+station-month; the quarantine budget was binding. The chosen rule held on 2024: 0.066 false
+quarantines per station-month (0.093 on validation), i.e.\ about 10 per month for the whole network, and 0.67
+false ``suspicious''. It quarantined 64\,\% of attacked stations during the attack and marked 84\,\%
+suspicious, with a median time to quarantine of 90\,min. Spikes and 1-h attacks
 end before quarantine and mostly reach ``suspicious'', where their values are already imputed or withheld;
 that is the intended trade-off, so that a few alerts do not take a station out of service. Neighbours of an
 attacked station collect some alerts too (0.40 quarantines per station-month on attacked replays), which costs
@@ -532,24 +522,6 @@ four attacked stations are quarantined for injected rain, cycle-shaped, gain and
 sensors, out-of-range values, drift and offsets, typically within 85--105\,min (slowly growing drifts after
 about 5\,h); spikes end before quarantine, but 60\,\% reach ``suspicious''.
 
-\begin{table}[H]
-\caption{Layer 4 with the chosen rule}
-\label{tab:l4}
-\centering\footnotesize
-\begin{tabular}{@{}lcc@{}}
-\toprule
- & 2023 val. & 2024 test \\
-\midrule
-False quarantines / station-month & 0.093 & 0.066 \\
-False ``suspicious'' / station-month & 0.77 & 0.67 \\
-Unattacked station-time not trusted & 0.81\,\% & 0.66\,\% \\
-Attacked stations quarantined during attack & 67\,\% & 64\,\% \\
-Attacked stations suspicious during attack & 88\,\% & 84\,\% \\
-Median time to quarantine & 97.5\,min & 90\,min \\
-\bottomrule
-\end{tabular}
-\end{table}
-
 \begin{figure}[H]
 \centering
 \includegraphics[width=\columnwidth]{fig_layer4.pdf}
@@ -557,37 +529,23 @@ Median time to quarantine & 97.5\,min & 90\,min \\
 \label{fig:layer4}
 \end{figure}
 
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.82\textwidth]{fig_dashboard.png}
+\caption{Dashboard view of the spoofed station: signed raw value (grey), released value (dashed), Layer~3 alerts
+(orange), imputed ticks (blue).}
+\label{fig:dashboard}
+\end{figure*}
+
 \subsection{What reaches the users}
 Detection matters only if false values stay out of the released data. We replayed the 2024 test through the
 Layer~4 release rule (raw, imputed or withheld; network alarms withhold network-wide) and compared every
-released value with the true one (Table~\ref{tab:release}). A withheld value releases no false number. Layer~4
+released value with the true one; a withheld value releases no false number, so it counts as no error. Layer~4
 removes 54\,\% of the absolute error injected into temperature, 63\,\% for humidity and 90\,\% for rain. Without network-wide bias, whose 155-station events dominate the counts,
 it removes 76\,\% for temperature, 93\,\% for humidity and 90\,\% for rain: most false values of an attacked
 station never reach users.
 On clean data the cost is small: 99.3\,\% of temperature values and 98.9\,\% of humidity values are released
 unchanged, and an imputed temperature is within 0.32\,\textdegree C of the truth on average.
-
-\begin{table}[H]
-\caption{Error that reaches the released data, 2024 test}
-\label{tab:release}
-\centering\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}lccc@{}}
-\toprule
- & T (\textdegree C) & RH (\%) & Rain (mm) \\
-\midrule
-Mean injected error per value & 1.38 & 6.84 & 0.179 \\
-Mean error after Layer~4 & 0.63 & 2.52 & 0.018 \\
-\textbf{Injected error removed} & \textbf{54\,\%} & \textbf{63\,\%} & \textbf{90\,\%} \\
-\quad without network-wide bias & 76\,\% & 93\,\% & 90\,\% \\
-\midrule
-Attacked values imputed / withheld & 13 / 24\,\% & 8 / 41\,\% & 91 / 0.2\,\% \\
-Clean values not released raw & 0.66\,\% & 1.1\,\% & 0.62\,\% \\
-Mean error of an imputed clean value & 0.32 & 2.81 & 0.003 \\
-\bottomrule
-\end{tabular}\\[2pt]
-\footnotesize Absolute error against the true value; withheld values count as no error.
-\end{table}
 
 \subsection{What the detector relies on}
 For temperature, the most important Extra Trees features are the spatial family score, the 6-neighbour median
@@ -600,16 +558,8 @@ Each alert reaches the analyst with its strongest family and its five largest fe
 validation alert on station \code{grid\_y128\_x038} ($p=1.6\cdot10^{-4}$) was explained as spatial: disc scan
 6.7, kriging residual 2.8, AR residual 2.3.
 
-\begin{figure*}[!t]
-\centering
-\includegraphics[width=0.82\textwidth]{fig_dashboard.png}
-\caption{Dashboard view of the spoofed station: signed raw value (grey), released value (dashed), Layer~3 alerts
-(orange), imputed ticks (blue).}
-\label{fig:dashboard}
-\end{figure*}
-
 \section{Feasibility and Local Execution}
-Table~\ref{tab:cost} summarises cost; every row comes from a saved report in \code{reports/}. The live scorer
+Table~\ref{tab:cost} summarises the measured cost. The live scorer
 keeps a 25-h buffer, computes the newest row with the same code as the batch pipeline and reproduces the batch
 features within $8\cdot10^{-6}$ and the same alerts on all 255 compared snapshots. Verifying one 5-minute tick
 of 465 signed readings takes about 62\,ms on one core. No purchase, GPU, cloud service or paid API is required,
@@ -655,24 +605,13 @@ median, while the signed values stay in the audit log.
 \label{fig:story}
 \end{figure}
 
-\vspace{3pt}
-\noindent\fcolorbox{boxline}{boxblue}{\parbox{\dimexpr\columnwidth-2\fboxsep-2\fboxrule\relax}{\footnotesize
-\textbf{Attack it yourself.} Write any attack as a CSV with the columns \code{time, site\_id, variable, value}.\\[2pt]
-{\scriptsize\ttfamily python -m scripts.try\_detector --replace-csv a.csv}\\
-scores it with the frozen detector;\\[2pt]
-{\scriptsize\ttfamily python -m scripts.demo\_end\_to\_end --replace-csv a.csv}\\
-runs it through all four layers into the dashboard;\\[2pt]
-{\scriptsize\ttfamily docker compose up}\\
-starts the broker, signing stations, Layer~1 receiver, the 155-station replay and the dashboard together,
-from a SHA-256-checked data pack.}}
-
-\vspace{4pt}
-The detector runs as cached stages (reference, training set, models, calibration, validation, selection,
-leave-one-family-out, evasion, freeze, live, test), each recorded with a hash of its configuration and code.
-The suite has 259 tests: 248 pass and 11 need a local MQTT broker (log in \code{reports/test-results.txt}); they
-include no-look-ahead tests, a numerical check of Eq.~\eqref{eq:krig}, live-versus-batch equality and a check
-that the threshold tool reproduces the Layer~4 engine. Executed notebooks cover raw-data quality, station
-exploration and detector training, and a jury guide documents every command and output.
+The detector pipeline runs as eleven cached stages, from the 2022 reference to the 2024 test. Each stage
+records a hash of its configuration and code, so every result traces back to the code and settings that
+produced it. All 259 tests pass, including 11 that run against a local Mosquitto broker (log in
+\code{reports/test-results.txt}). They cover the absence of look-ahead, Eq.~\eqref{eq:krig} against an explicit
+kriging solve, live-versus-batch equality and the agreement of the threshold tool with the Layer~4 engine.
+Executed notebooks cover raw-data quality, station exploration and detector training, and a jury guide
+documents every command and its output.
 
 \section{Limitations}
 RH false alarms exceed the budget in 2024 (0.064 per stream-day, of which 0.024 come from the network check;

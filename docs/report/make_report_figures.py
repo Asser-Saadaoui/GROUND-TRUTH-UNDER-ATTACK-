@@ -183,33 +183,6 @@ def attack_examples():
     return fig
 
 
-def tradeoff():
-    ev = pd.read_csv(DET / "evasion.csv")
-    cells = [("offset", "one station", BLUE, "o"), ("drift", "one station, 6-h ramp", ORANGE, "s"),
-             ("patch_3km", "all stations within 3 km", GREEN, "^"), ("patch_6km", "all stations within 6 km", "#7b5cc4", "D"),
-             ("network_bias", "all 155 stations", GREY, "v")]
-    fig, (a, b) = plt.subplots(1, 2, figsize=(COL, 1.9), sharex=True)
-    for name, label, c, m in cells:
-        d = ev[(ev.attack == name) & (ev.variable == "T")].sort_values("amplitude")
-        a.plot(d.amplitude, d.event_recall, color=c, marker=m, ms=2.5, lw=1, label=label)
-        b.plot(d.amplitude, d.point_recall, color=c, marker=m, ms=2.5, lw=1)
-        b.plot(d.amplitude, d.chance_point_rate, color=c, lw=.6, ls=":")
-    a.set_title("Attacks caught")
-    b.set_title("Attacked values flagged")
-    for ax in (a, b):
-        ax.set_xscale("log")
-        ax.set_xticks([.25, .5, 1, 2, 4], ["0.25", "0.5", "1", "2", "4"])
-        ax.minorticks_off()
-        ax.set_ylim(0, 1.03)
-        ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0, decimals=0))
-        ax.set_xlabel("shift held for 6 h (°C)")
-        clean(ax, "both")
-    fig.legend(*a.get_legend_handles_labels(), loc="lower center", ncol=3, fontsize=5.8, handlelength=1.4,
-               columnspacing=.8)
-    fig.tight_layout(w_pad=1.2, rect=(0, .17, 1, 1))
-    return fig
-
-
 def story():
     """One spoofed station of the end-to-end demo through the four layers (demo audit log)."""
     from scripts.demo_end_to_end import KELVIN, SPOOF_KELVIN, SPOOF_TICKS, SPOOFED
@@ -287,49 +260,6 @@ def _detector_inputs(split, key):
     return sel, d, pv, read_json(WORK / split / f"{key}_events.json")
 
 
-def attack_map():
-    """A 3 °C patch on every station within 3 km (2024 test): what the attacker changed, what the detector sees."""
-    from core.detection import decision
-    from core.detection.stages import load_ref
-    ref = load_ref()
-    sel, d, pv, events = _detector_inputs("test", "test-11")
-    e = next(x for x in events if x["family"] == "multi_offset")
-    pol = sel["T"]
-    pvv = {k: a[..., 0] for k, a in pv.items()}
-    p = decision.combined_p(pol, pvv)
-    alert = decision.alerts(pol, pvv)
-    t = e["start"] + 12
-    xy = (np.asarray(ref.xy) - np.asarray(ref.xy).min(0)) / 1000
-    sites = np.asarray(e["sites"])
-    shift = np.zeros(len(xy))
-    shift[sites] = e["amplitude"]
-    centre = xy[sites].mean(0)
-    fig, (a, b) = plt.subplots(1, 2, figsize=(COL, 2.0))
-    s1 = a.scatter(xy[:, 0], xy[:, 1], c=shift, cmap="Reds", vmin=0, vmax=e["amplitude"] * 1.15, s=11, marker="s",
-                   edgecolors="none")
-    a.set_title(f"Attack: +{e['amplitude']:g} °C, {len(sites)} stations", fontsize=6.5)
-    score = -np.log10(np.clip(p[t], 1e-7, 1))
-    s2 = b.scatter(xy[:, 0], xy[:, 1], c=score, cmap="Blues", vmin=0, vmax=6, s=11, marker="s", edgecolors="none")
-    hit = alert[t]
-    b.scatter(xy[hit, 0], xy[hit, 1], s=22, facecolors="none", edgecolors=RED, linewidths=.7)
-    b.set_title(f"Detector, 1 h later: {int(hit[sites].sum())}/{len(sites)}", fontsize=6.5)
-    for ax, sc, label in ((a, s1, "°C"), (b, s2, "−log₁₀ p")):
-        ax.add_patch(plt.Circle(centre, e["radius_m"] / 1000, fill=False, ls="--", lw=.7, color=INK2))
-        ax.set_aspect("equal")
-        ax.set_xticks([])
-        ax.set_yticks([])
-        for side in ax.spines.values():
-            side.set_visible(False)
-        cb = fig.colorbar(sc, ax=ax, fraction=.035, pad=.02)
-        cb.ax.tick_params(labelsize=5.5, length=0)
-        cb.outline.set_visible(False)
-        cb.set_label(label, fontsize=5.5, labelpad=1)
-    a.plot([0, 5], [-1.2, -1.2], color=INK, lw=1)
-    a.text(2.5, -2.4, "5 km", ha="center", fontsize=6)
-    fig.tight_layout(w_pad=1.2)
-    return fig
-
-
 def timeline():
     """Three 2023 validation attacks: true and attacked value, and the selected rule's -log10 p."""
     from core.detection import decision
@@ -382,8 +312,8 @@ def timeline():
 def main():
     only = set(sys.argv[1:])
     for name, make in [("fig_baselines", baselines), ("fig_families", families), ("fig_layer4", layer4_response),
-                       ("fig_stations", station_map), ("fig_attacks", attack_examples), ("fig_tradeoff", tradeoff),
-                       ("fig_story", story), ("fig_attack_map", attack_map), ("fig_timeline", timeline)]:
+                       ("fig_stations", station_map), ("fig_attacks", attack_examples),
+                       ("fig_story", story), ("fig_timeline", timeline)]:
         if only and name not in only:
             continue
         fig = make()
